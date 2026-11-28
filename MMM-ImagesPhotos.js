@@ -691,7 +691,7 @@ Module.register(ourModuleName, {
     qrWrapper.style.backgroundColor = "rgba(0, 0, 0, 0.52)";
     qrWrapper.style.borderRadius = "12px";
 
-    if (this.config.qrCodePosition.includes("bottom")) qrWrapper.style.bottom = "115px";
+    if (this.config.qrCodePosition.includes("bottom")) qrWrapper.style.bottom = "20px";
     if (this.config.qrCodePosition.includes("top")) qrWrapper.style.top = "20px";
     if (this.config.qrCodePosition.includes("left")) qrWrapper.style.left = "20px";
     if (this.config.qrCodePosition.includes("right")) qrWrapper.style.right = "20px";
@@ -727,10 +727,14 @@ Module.register(ourModuleName, {
   },
 
   setQrVisible(visible) {
+    const show = Boolean(visible) && !this.paused;
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("mmip-transitioning", show);
+    }
     if (!this.overlayRoot) return;
     const qr = this.overlayRoot.querySelector(".mmip-qr-code");
     if (!qr) return;
-    qr.classList.toggle("mmip-qr-visible", Boolean(visible) && !this.paused);
+    qr.classList.toggle("mmip-qr-visible", show);
   },
 
   clearFadeTimers() {
