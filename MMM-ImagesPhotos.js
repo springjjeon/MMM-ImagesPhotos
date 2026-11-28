@@ -734,6 +734,11 @@ Module.register(ourModuleName, {
     if (!this.overlayRoot) return;
     const qr = this.overlayRoot.querySelector(".mmip-qr-code");
     if (!qr) return;
+    if (show && this.config.qrCodePosition && this.config.qrCodePosition.includes("bottom")) {
+      const newsEl = document.querySelector(".region.bottom.bar .module.newsfeed");
+      const offset = newsEl && newsEl.offsetHeight > 0 ? newsEl.offsetHeight + 28 : 20;
+      qr.style.bottom = `${offset}px`;
+    }
     qr.classList.toggle("mmip-qr-visible", show);
   },
 
