@@ -96,6 +96,12 @@
   --base-scale: 1;
 }
 
+.MMM-ImagesPhotos .bgimage.mmip-face-crop {
+  max-width: none;
+  max-height: none;
+  --base-scale: 1;
+}
+
 .bgimage.ip-zoom {
   transform-origin: center center;
   animation: ip-zoom 12s linear both;

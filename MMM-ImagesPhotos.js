@@ -28,6 +28,7 @@ Module.register(ourModuleName, {
     transitionMode: "black", // "black" | "crossfade"
     enablePortraitCollage: true,
     collageProbability: 0.5,
+    landscapeFaceCropProbability: 0.45,
     stillProbability: 0.35,
     seasonalWeight: 3,
     imageEffects: [
@@ -1010,6 +1011,47 @@ Module.register(ourModuleName, {
     return `${pctX}% ${pctY}%`;
   },
 
+  computeLandscapeFaceCrop(photoImage, tw, th) {
+    if (!photoImage || !photoImage.face || this.config.faceDetection === false) return null;
+    if (!(th > tw)) return null; // Portrait screen only
+    const { width, height, faces } = photoImage.face;
+    if (!width || !height || width <= height || !Array.isArray(faces) || faces.length === 0) return null;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    faces.forEach((f) => {
+      if (typeof f.x !== "number" || typeof f.y !== "number") return;
+      const fx2 = f.x + (f.w || 0);
+      const fy2 = f.y + (f.h || 0);
+      if (f.x < minX) minX = f.x;
+      if (f.y < minY) minY = f.y;
+      if (fx2 > maxX) maxX = fx2;
+      if (fy2 > maxY) maxY = fy2;
+    });
+    if (!isFinite(minX) || !isFinite(minY)) return null;
+
+    const faceSpanX = Math.max(0.05, (maxX - minX) / width);
+    const cxRatio = (minX + maxX) / (2 * width);
+    const cyRatio = (minY + maxY) / (2 * height);
+
+    // Keep all faces comfortably inside 64% of visible screen width; cap zoom at 1.95x
+    const fillScale = (th / tw) / (height / width);
+    const maxZoomByFaces = 0.64 / Math.max(faceSpanX, 0.22);
+    const zoom = Math.min(fillScale, maxZoomByFaces, 1.95);
+    if (zoom < 1.3) return null; // Wide group shot -> keep full frame so nobody is cut off
+
+    const pctX = Math.max(10, Math.min(90, Math.round(cxRatio * 100)));
+    const pctY = Math.max(10, Math.min(85, Math.round((cyRatio - 0.04) * 100)));
+    return {
+      zoom,
+      cxRatio,
+      cyRatio,
+      transformOrigin: `${pctX}% ${pctY}%`
+    };
+  },
+
   isVideo(photo) {
     const videoExtensions = ["mp4", "webm", "ogg", "mov"];
     const url = photo.url.toLowerCase();
@@ -1448,9 +1490,47 @@ Module.register(ourModuleName, {
         } else {
           // --- SINGLE IMAGE LOGIC (FS) ---
           const img = document.createElement("img");
+          const isPortraitPhoto = this.isPhotoPortrait(photoImage);
+          const cropProb = typeof this.config.landscapeFaceCropProbability === "number"
+            ? this.config.landscapeFaceCropProbability
+            : 0.45;
+          const mPre = parseInt(window.getComputedStyle(document.body, null).getPropertyValue("margin-top"), 10) || 0;
+          const preTw = document.body.clientWidth + mPre * 2;
+          const preTh = document.body.clientHeight + mPre * 2;
+          const faceCropPlan = (!isPortraitPhoto && Math.random() < cropProb)
+            ? this.computeLandscapeFaceCrop(photoImage, preTw, preTh)
+            : null;
 
-          const picked = this.pickRegularEffect(photoImage);
+          let picked;
+          if (faceCropPlan) {
+            const timing = this.getMotionTiming();
+            const style = this.motionStyle || "cinematic";
+            if (style === "still" || Math.random() < 0.35) {
+              picked = {
+                effectClass: "ip-still",
+                duration: timing.duration,
+                delay: timing.delay,
+                transformOrigin: faceCropPlan.transformOrigin,
+                label: `👤 인물확대 ${faceCropPlan.zoom.toFixed(1)}x · ip-still`
+              };
+            } else {
+              const cls = Math.random() < 0.6 ? "ip-face-zoom-in" : "ip-face-zoom-out";
+              picked = {
+                effectClass: cls,
+                duration: timing.duration,
+                delay: timing.delay,
+                transformOrigin: faceCropPlan.transformOrigin,
+                label: `👤 인물확대 ${faceCropPlan.zoom.toFixed(1)}x · ${cls} ${timing.duration}`
+              };
+            }
+          } else {
+            picked = this.pickRegularEffect(photoImage);
+          }
+
           img.className = `bgimage mmip-bgimage ${picked.effectClass}`;
+          if (faceCropPlan) {
+            img.classList.add("mmip-face-crop");
+          }
           img.style.animationDuration = picked.duration;
           img.style.animationDelay = picked.delay;
           if (picked.transformOrigin) {
@@ -1458,7 +1538,7 @@ Module.register(ourModuleName, {
           }
           const finalEffect = picked.label;
 
-          img.classList.add(this.isPhotoPortrait(photoImage) ? "portrait" : "landscape");
+          img.classList.add(isPortraitPhoto ? "portrait" : "landscape");
           photoImage.effect = finalEffect;
 
           img.style.position = "absolute";
@@ -1471,17 +1551,37 @@ Module.register(ourModuleName, {
 
           img.onload = (evt) => {
             const eventImage = evt.currentTarget;
-            const m = window.getComputedStyle(document.body, null).getPropertyValue("margin-top");
-            const w = eventImage.width;
-            const h = eventImage.height;
-            const tw = document.body.clientWidth + parseInt(m, 10) * 2;
-            const th = document.body.clientHeight + parseInt(m, 10) * 2;
+            const m = parseInt(window.getComputedStyle(document.body, null).getPropertyValue("margin-top"), 10) || 0;
+            const w = eventImage.naturalWidth || eventImage.width;
+            const h = eventImage.naturalHeight || eventImage.height;
+            const tw = document.body.clientWidth + m * 2;
+            const th = document.body.clientHeight + m * 2;
             const result = self.scaleImage(w, h, tw, th, true);
 
-            eventImage.width = result.width;
-            eventImage.height = result.height;
-            eventImage.style.left = `${result.targetleft}px`;
-            eventImage.style.top = `${result.targettop}px`;
+            if (faceCropPlan && w > h && th > tw) {
+              const scaledW = Math.round(result.width * faceCropPlan.zoom);
+              const scaledH = Math.round(result.height * faceCropPlan.zoom);
+              const rawLeft = Math.round(tw / 2 - faceCropPlan.cxRatio * scaledW);
+              const targetLeft = Math.min(0, Math.max(tw - scaledW, rawLeft));
+              let targetTop;
+              if (scaledH <= th) {
+                targetTop = Math.round((th - scaledH) / 2);
+              } else {
+                const rawTop = Math.round(th * 0.40 - faceCropPlan.cyRatio * scaledH);
+                targetTop = Math.min(0, Math.max(th - scaledH, rawTop));
+              }
+              eventImage.style.width = `${scaledW}px`;
+              eventImage.style.height = `${scaledH}px`;
+              eventImage.width = scaledW;
+              eventImage.height = scaledH;
+              eventImage.style.left = `${targetLeft}px`;
+              eventImage.style.top = `${targetTop}px`;
+            } else {
+              eventImage.width = result.width;
+              eventImage.height = result.height;
+              eventImage.style.left = `${result.targetleft}px`;
+              eventImage.style.top = `${result.targettop}px`;
+            }
 
             if (self.config.fill === true) {
               self.bk.style.backgroundImage = `url(${eventImage.src})`;
