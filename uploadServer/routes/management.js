@@ -253,6 +253,7 @@ function createManagementRouter(uploadDir) {
 						<div class="person-banner-actions">
 							<button type="button" class="batch-btn info-btn" onclick="playPersonOnFrame('${escapeHtml(person.id)}')">📺 이 인물만 액자 재생</button>
 							<button type="button" class="batch-btn show-all-btn" onclick="renameCurrentPerson()">✏️ 이름 변경</button>
+							<button type="button" class="batch-btn" style="background:#7048e8;" onclick="openPersonPickerForMerge()">🔀 다른 인물에 합치기</button>
 							<button type="button" class="batch-btn hide-all-btn" onclick="toggleHideCurrentPerson()">${person.hidden ? "👁️ 인물 보이기" : "🙈 인물 숨기기"}</button>
 						</div>
 					</div>

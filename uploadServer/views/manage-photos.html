@@ -887,13 +887,13 @@
             </div>
             <div class="picker-controls">
                 <input type="search" id="picker-search" class="filter-input" placeholder="🔍 인물 이름 검색..." oninput="renderPersonPickerGrid()">
-                <div class="picker-new-row">
+                <div class="picker-new-row" id="picker-new-row">
                     <input type="text" id="picker-new-name" class="filter-input" placeholder="새 인물 이름으로 분리/등록 (예: 할머니)">
                     <button type="button" class="batch-btn info-btn" style="white-space:nowrap;" onclick="submitPickerNewPerson()">➕ 새로 등록</button>
                 </div>
             </div>
             <div id="picker-grid" class="picker-grid"></div>
-            <div class="picker-footer">
+            <div class="picker-footer" id="picker-footer">
                 <button type="button" class="picker-remove-btn" onclick="submitPickerSelection('__remove__')">🚫 인물 분류에서 제외 (미분류)</button>
             </div>
         </div>
@@ -1251,6 +1251,8 @@
             } else {
                 img.style.display = 'none';
             }
+            document.getElementById('picker-new-row').style.display = 'flex';
+            document.getElementById('picker-footer').style.display = 'flex';
             document.getElementById('picker-title').textContent = '이 얼굴은 누구인가요?';
             document.getElementById('picker-sub').textContent = '올바른 인물을 선택하거나 아래에서 제외할 수 있습니다';
             document.getElementById('picker-search').value = '';
@@ -1274,10 +1276,40 @@
             }
             pickerContext = { mode: 'batch', fromPersonId: CURRENT_PERSON_ID, relPaths, currentPersonId: CURRENT_PERSON_ID };
             document.getElementById('picker-face-preview').style.display = 'none';
+            document.getElementById('picker-new-row').style.display = 'flex';
+            document.getElementById('picker-footer').style.display = 'flex';
             document.getElementById('picker-title').textContent = `선택한 ${relPaths.length}장 다른 인물로 이동`;
             document.getElementById('picker-sub').textContent = '잘못 분류된 얼굴을 옮길 대상 인물을 터치하세요';
             document.getElementById('picker-search').value = '';
             document.getElementById('picker-new-name').value = '';
+            document.getElementById('person-picker-modal').style.display = 'flex';
+            document.getElementById('picker-grid').innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:16px;">불러오는 중...</div>';
+            try {
+                await fetchAllPeopleForPicker();
+                renderPersonPickerGrid();
+            } catch (err) {
+                showToast(`❌ ${err.message}`);
+                closePersonPicker();
+            }
+        }
+
+        async function openPersonPickerForMerge() {
+            if (!CURRENT_PERSON_ID) return;
+            const curTitle = (document.getElementById('person-banner-title')?.textContent || '').trim() || CURRENT_PERSON_ID;
+            const curAvatarEl = document.querySelector('#person-banner img.person-banner-avatar');
+            pickerContext = { mode: 'merge', sourcePersonId: CURRENT_PERSON_ID, sourceTitle: curTitle, currentPersonId: CURRENT_PERSON_ID };
+            const img = document.getElementById('picker-face-preview');
+            if (curAvatarEl && curAvatarEl.src) {
+                img.src = curAvatarEl.src;
+                img.style.display = 'block';
+            } else {
+                img.style.display = 'none';
+            }
+            document.getElementById('picker-new-row').style.display = 'none';
+            document.getElementById('picker-footer').style.display = 'none';
+            document.getElementById('picker-title').textContent = `"${curTitle}"을(를) 어느 인물에 합칠까요?`;
+            document.getElementById('picker-sub').textContent = '대상 인물을 터치하면 현재 앨범의 모든 사진이 하나로 통합됩니다';
+            document.getElementById('picker-search').value = '';
             document.getElementById('person-picker-modal').style.display = 'flex';
             document.getElementById('picker-grid').innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:16px;">불러오는 중...</div>';
             try {
@@ -1294,7 +1326,9 @@
             if (!grid) return;
             const q = (document.getElementById('picker-search').value || '').trim().toLowerCase();
             const curId = pickerContext ? pickerContext.currentPersonId : '';
+            const isMerge = pickerContext && pickerContext.mode === 'merge';
             const filtered = pickerPeopleCache.filter((p) => {
+                if (isMerge && p.id === curId) return false;
                 if (!q) return true;
                 return (p.displayName || '').toLowerCase().includes(q) || (p.name || '').toLowerCase().includes(q);
             });
@@ -1336,6 +1370,29 @@
         async function submitPickerSelection(targetPersonId, newName, skipConfirm) {
             if (!pickerContext) return;
             const ctx = pickerContext;
+            if (ctx.mode === 'merge') {
+                const targetObj = pickerPeopleCache.find((p) => p.id === targetPersonId);
+                const targetLabel = targetObj ? targetObj.displayName : targetPersonId;
+                if (!confirm(`"${ctx.sourceTitle}"의 모든 사진을 "${targetLabel}"(으)로 합칠까요?`)) return;
+                closePersonPicker();
+                showToast('🔀 인물 합치는 중...');
+                try {
+                    const res = await fetch('/manage/api/people/merge', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ targetId: targetPersonId, sourceIds: [ctx.sourcePersonId] })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) throw new Error(data.error || '병합 실패');
+                    showToast(`✅ "${data.target.displayName}"(으)로 합쳤습니다! (${data.target.photoCount}장)`);
+                    setTimeout(() => {
+                        window.location.replace(`/manage/photos?personId=${encodeURIComponent(data.target.id)}`);
+                    }, 600);
+                } catch (err) {
+                    showToast(`❌ 병합 실패: ${err.message}`);
+                }
+                return;
+            }
             if (ctx.mode === 'batch' && targetPersonId === ctx.fromPersonId) {
                 showToast('이미 현재 인물에 속한 사진입니다.');
                 return;
