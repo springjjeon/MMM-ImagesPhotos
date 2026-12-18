@@ -289,45 +289,155 @@ def extract_faces_for_photo(rel_path, abs_path, detector, recognizer, max_dim=12
     return faces_meta, face_embs
 
 
+def select_diverse_exemplars(entries, max_exemplars=24):
+    """
+    Pick up to max_exemplars diverse, high-quality face vectors using
+    farthest-point sampling so merged age/angle/lighting sub-clusters
+    (e.g. baby photos, side profiles, glasses) are all well represented.
+    entries: list of (quality, is_manual, vec)
+    """
+    if not entries:
+        return np.zeros((0, 128), dtype=np.float32)
+
+    # Prefer higher quality and user-confirmed (merged/manual) faces in candidate pool
+    ranked = sorted(entries, key=lambda t: t[0] + (0.08 if t[1] else 0.0), reverse=True)
+    manual_pool = [t for t in ranked if t[1] and t[0] >= 0.28][:80]
+    auto_pool = [t for t in ranked if not t[1] and t[0] >= 0.42][:120]
+    pool = manual_pool + auto_pool
+    if not pool:
+        pool = ranked[:max_exemplars]
+
+    # Deduplicate by object identity preserving order
+    seen_ids = set()
+    uniq_pool = []
+    for item in pool:
+        key = id(item[2])
+        if key not in seen_ids:
+            seen_ids.add(key)
+            uniq_pool.append(item)
+    pool = uniq_pool
+
+    if len(pool) <= max_exemplars:
+        return np.stack([t[2] for t in pool]).astype(np.float32)
+
+    # Seed with highest quality face
+    selected = [pool[0][2]]
+    used = {0}
+    pool_vecs = np.stack([t[2] for t in pool]).astype(np.float32)
+    pool_quals = np.array([t[0] + (0.08 if t[1] else 0.0) for t in pool], dtype=np.float32)
+    # Track max similarity of each candidate to currently selected exemplars
+    max_sims = pool_vecs @ selected[0]
+
+    while len(selected) < max_exemplars and len(used) < len(pool):
+        best_idx = -1
+        best_gain = -1.0
+        for idx in range(len(pool)):
+            if idx in used:
+                continue
+            msim = float(max_sims[idx])
+            if msim >= 0.88:
+                continue  # skip near-duplicate burst shot
+            gain = (1.0 - msim) * 0.72 + float(pool_quals[idx]) * 0.28
+            if gain > best_gain:
+                best_gain = gain
+                best_idx = idx
+        if best_idx < 0:
+            break
+        used.add(best_idx)
+        chosen = pool_vecs[best_idx]
+        selected.append(chosen)
+        max_sims = np.maximum(max_sims, pool_vecs @ chosen)
+
+    return np.stack(selected).astype(np.float32)
+
+
 def build_person_centroids(index_data, emb_map):
-    """Compute normalized centroid + exemplar matrix for each existing person."""
-    person_vecs = {}
+    """Compute normalized centroid + diverse exemplar matrix for each existing person."""
+    person_entries = {}
     for photo in index_data["photos"].values():
         for face in photo.get("faces", []):
             pid = face.get("personId")
             fid = face.get("faceId")
             if pid and pid in index_data["people"] and fid in emb_map:
-                person_vecs.setdefault(pid, []).append((face.get("quality", 0.5), emb_map[fid]))
+                person_entries.setdefault(pid, []).append((
+                    float(face.get("quality", 0.5)),
+                    bool(face.get("manual", False)),
+                    emb_map[fid],
+                ))
 
     centroids = {}
     exemplars = {}
-    for pid, qvecs in person_vecs.items():
-        qvecs.sort(key=lambda t: t[0], reverse=True)
-        # Use top-30 highest quality faces to form a crisp centroid
-        top = [v for _, v in qvecs[:30]]
+    for pid, entries in person_entries.items():
+        entries.sort(key=lambda t: t[0], reverse=True)
+        top = [v for _, _, v in entries[:40]]
         mat = np.stack(top).astype(np.float32)
         c = mat.mean(axis=0)
         norm = float(np.linalg.norm(c))
         if norm > 1e-6:
             centroids[pid] = c / norm
-            exemplars[pid] = mat[:12]  # up to 12 exemplars for multi-age matching
+            exemplars[pid] = select_diverse_exemplars(entries, max_exemplars=24)
     return centroids, exemplars
 
 
-def match_existing_person(vec, centroids, exemplars, centroid_thresh=0.43, exemplar_thresh=0.47):
-    best_pid = None
-    best_score = -1.0
+def match_existing_person(vec, centroids, exemplars, centroid_thresh=0.42, top3_thresh=0.43, exemplar_thresh=0.48):
+    candidates = []
     for pid, c in centroids.items():
         csim = float(np.dot(vec, c))
         ex = exemplars.get(pid)
-        esim = float(np.max(ex @ vec)) if ex is not None and len(ex) > 0 else csim
-        # Accept if strong match to centroid OR strong match to an exemplar (handles age/angle changes)
-        if csim >= centroid_thresh or (esim >= exemplar_thresh and csim >= 0.34):
-            combined = 0.6 * csim + 0.4 * esim
-            if combined > best_score:
-                best_score = combined
-                best_pid = pid
+        if ex is not None and len(ex) > 0:
+            sims = ex @ vec
+            top1 = float(np.max(sims))
+            k = min(3, len(sims))
+            top3 = float(np.mean(np.partition(sims, -k)[-k:]))
+        else:
+            top1 = csim
+            top3 = csim
+
+        matched = (
+            csim >= centroid_thresh
+            or (top3 >= top3_thresh and csim >= 0.30)
+            or (top1 >= exemplar_thresh and csim >= 0.28)
+        )
+        if matched:
+            combined = 0.45 * csim + 0.35 * top3 + 0.20 * top1
+            candidates.append((combined, pid))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda t: t[0], reverse=True)
+    best_score, best_pid = candidates[0]
+    # Margin guard: avoid ambiguous sibling/lookalike swaps on borderline scores
+    if len(candidates) >= 2:
+        second_score = candidates[1][0]
+        if best_score < 0.48 and (best_score - second_score) < 0.03:
+            return None
     return best_pid
+
+
+def reset_unnamed_faces_for_reclassification(index_data):
+    """
+    Preserve all named people, hidden people, and manually assigned/excluded faces;
+    release unnamed non-manual faces so they can be re-evaluated against updated named people.
+    """
+    keep_people = {
+        pid: pinfo for pid, pinfo in index_data["people"].items()
+        if (pinfo.get("name") and str(pinfo.get("name")).strip()) or pinfo.get("hidden")
+    }
+    released = 0
+    for photo in index_data["photos"].values():
+        for face in photo.get("faces", []):
+            if face.get("manual"):
+                pid = face.get("personId")
+                if pid and pid in index_data["people"]:
+                    keep_people[pid] = index_data["people"][pid]
+                continue
+            if face.get("personId") not in keep_people:
+                if face.get("personId") is not None:
+                    released += 1
+                face["personId"] = None
+
+    index_data["people"] = keep_people
+    return released
 
 
 def cluster_unassigned_faces(index_data, emb_map, threshold=0.45):
@@ -545,35 +655,37 @@ def cmd_scan(full=False, threshold=0.45):
             to_scan.append((rel_path, abs_path, mtime_ms))
 
     total = len(to_scan)
-    write_progress(True, 0, total, 0, started_at, "모델 로딩 중...")
-    detector, recognizer = create_models()
-
     faces_found = 0
-    for idx, (rel_path, abs_path, mtime_ms) in enumerate(to_scan, 1):
-        # Preserve manual assignments if re-scanning same file
-        prev_faces = {}
-        if rel_path in index_data["photos"]:
-            for pf in index_data["photos"][rel_path].get("faces", []):
-                if pf.get("manual"):
-                    prev_faces[pf["faceId"]] = pf["personId"]
+    if total > 0:
+        write_progress(True, 0, total, 0, started_at, "모델 로딩 중...")
+        detector, recognizer = create_models()
 
-        faces_meta, face_embs = extract_faces_for_photo(rel_path, abs_path, detector, recognizer)
-        for fm in faces_meta:
-            if fm["faceId"] in prev_faces:
-                fm["personId"] = prev_faces[fm["faceId"]]
-                fm["manual"] = True
-        emb_map.update(face_embs)
-        faces_found += len(faces_meta)
+        for idx, (rel_path, abs_path, mtime_ms) in enumerate(to_scan, 1):
+            # Preserve manual assignments if re-scanning same file
+            prev_faces = {}
+            if rel_path in index_data["photos"]:
+                for pf in index_data["photos"][rel_path].get("faces", []):
+                    if pf.get("manual"):
+                        prev_faces[pf["faceId"]] = pf["personId"]
 
-        index_data["photos"][rel_path] = {
-            "mtimeMs": mtime_ms,
-            "faces": faces_meta,
-        }
+            faces_meta, face_embs = extract_faces_for_photo(rel_path, abs_path, detector, recognizer)
+            for fm in faces_meta:
+                if fm["faceId"] in prev_faces:
+                    fm["personId"] = prev_faces[fm["faceId"]]
+                    fm["manual"] = True
+            emb_map.update(face_embs)
+            faces_found += len(faces_meta)
 
-        if idx % 10 == 0 or idx == total:
-            write_progress(True, idx, total, faces_found, started_at, f"사진 분석 중 ({idx}/{total})")
+            index_data["photos"][rel_path] = {
+                "mtimeMs": mtime_ms,
+                "faces": faces_meta,
+            }
 
-    write_progress(True, total, total, faces_found, started_at, "인물 군집화 중...")
+            if idx % 10 == 0 or idx == total:
+                write_progress(True, idx, total, faces_found, started_at, f"사진 분석 중 ({idx}/{total})")
+
+    write_progress(True, total, total, faces_found, started_at, "이름 미지정 얼굴 재판정 및 군집화 중...")
+    reclassified_pool = reset_unnamed_faces_for_reclassification(index_data)
     cluster_unassigned_faces(index_data, emb_map, threshold=threshold)
     rebuild_person_stats_and_cleanup(index_data, emb_map)
 
@@ -596,6 +708,7 @@ def cmd_scan(full=False, threshold=0.45):
     summary = {
         "ok": True,
         "scannedNew": total,
+        "reclassifiedUnnamedFaces": reclassified_pool,
         "totalPhotos": len(index_data["photos"]),
         "totalFaces": total_faces,
         "peopleCount": len(index_data["people"]),
@@ -654,21 +767,8 @@ def cmd_recluster(threshold=0.45):
     index_data = load_index()
     emb_map = load_embeddings()
 
-    # Keep named & hidden people; reset unnamed non-manual faces for fresh clustering
-    keep_people = {
-        pid: pinfo for pid, pinfo in index_data["people"].items()
-        if pinfo.get("name") or pinfo.get("hidden")
-    }
-    for photo in index_data["photos"].values():
-        for face in photo.get("faces", []):
-            if face.get("manual"):
-                if face.get("personId") in index_data["people"]:
-                    keep_people[face["personId"]] = index_data["people"][face["personId"]]
-                continue
-            if face.get("personId") not in keep_people:
-                face["personId"] = None
-
-    index_data["people"] = keep_people
+    # Keep named, hidden, and manually assigned/excluded faces; reclassify all unnamed faces
+    released = reset_unnamed_faces_for_reclassification(index_data)
     cluster_unassigned_faces(index_data, emb_map, threshold=threshold)
     rebuild_person_stats_and_cleanup(index_data, emb_map)
 
@@ -679,6 +779,7 @@ def cmd_recluster(threshold=0.45):
 
     print(json.dumps({
         "ok": True,
+        "releasedUnnamedFaces": released,
         "peopleCount": len(index_data["people"]),
         "multiPhotoPeople": sum(1 for p in index_data["people"].values() if p.get("photoCount", 0) >= 2),
         "elapsedSec": round((now_ms - started_at) / 1000.0, 2),

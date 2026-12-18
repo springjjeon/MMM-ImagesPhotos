@@ -1800,8 +1800,9 @@
                 });
                 const data = await res.json();
                 if (!res.ok || !data.ok) throw new Error(data.error || '실패');
-                showToast(data.alreadyRunning ? '⏳ 이미 스캔이 진행 중입니다.' : '👥 백그라운드 인물 스캔이 시작되었습니다!');
+                showToast(data.alreadyRunning ? '⏳ 이미 스캔이 진행 중입니다.' : '👥 인물 스캔 및 미지정 사진 재분류를 시작했습니다!');
                 loadPeopleAlbums();
+                setTimeout(() => { loadPeopleAlbums(); loadSystemStatus(); }, 1200);
             } catch (err) {
                 showToast(`❌ 스캔 시작 실패: ${err.message}`);
             }
