@@ -597,6 +597,41 @@
             border-radius: 50%;
             object-fit: cover;
         }
+        .fs-face-chip:hover,
+        .fs-face-chip.is-active {
+            border-color: #74c0fc;
+            background: rgba(76, 110, 245, 0.45);
+            box-shadow: 0 0 0 2px rgba(116, 192, 252, 0.35);
+        }
+        .fs-face-box {
+            position: absolute;
+            display: none;
+            pointer-events: none;
+            border: 3px solid #74c0fc;
+            border-radius: 12px;
+            box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.65), 0 0 20px rgba(77, 171, 247, 0.85), inset 0 0 12px rgba(116, 192, 252, 0.2);
+            z-index: 1003;
+            transition: opacity 0.14s ease;
+        }
+        .fs-face-box-label {
+            position: absolute;
+            left: 50%;
+            bottom: calc(100% + 6px);
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.88);
+            color: #fff;
+            border: 1px solid rgba(116, 192, 252, 0.65);
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12.5px;
+            font-weight: 800;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        }
+        .fs-face-box.label-below .fs-face-box-label {
+            bottom: auto;
+            top: calc(100% + 6px);
+        }
 
         /* Person Picker Modal (Visual Face Avatar Selector) */
         .picker-backdrop {
@@ -862,6 +897,7 @@
         <div class="fs-stage" id="fs-stage" onclick="closeFullscreen()">
             <button type="button" class="fs-nav-arrow fs-nav-prev" onclick="event.stopPropagation(); stepFullscreen(-1)">‹</button>
             <div id="fullscreen-content" onclick="event.stopPropagation()" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"></div>
+            <div id="fs-face-box" class="fs-face-box"><span id="fs-face-box-label" class="fs-face-box-label"></span></div>
             <button type="button" class="fs-nav-arrow fs-nav-next" onclick="event.stopPropagation(); stepFullscreen(1)">›</button>
         </div>
         <div class="fs-faces-bar" id="fs-faces-bar" onclick="event.stopPropagation()"></div>
@@ -906,6 +942,7 @@
         const CURRENT_PERSON_ID = "{{currentPersonId}}";
         let pickerContext = null;
         let pickerPeopleCache = [];
+        let fsCurrentFaces = [];
         let activeQuickFilter = 'all';
         let selectMode = false;
         let selectedSet = new Set();
@@ -1210,6 +1247,8 @@
 
         async function loadFullscreenFaceChips(relPath) {
             const bar = document.getElementById('fs-faces-bar');
+            hideFaceBoxOverlay();
+            fsCurrentFaces = [];
             if (!bar) return;
             bar.innerHTML = '';
             bar.style.display = 'none';
@@ -1222,16 +1261,69 @@
                 const curCard = fsVisibleCards[fsIndex];
                 if (!curCard || curCard.dataset.rel !== relPath) return;
 
-                bar.innerHTML = data.faces.map((f) => {
+                fsCurrentFaces = data.faces;
+                bar.innerHTML = data.faces.map((f, idx) => {
                     const imgTag = f.thumbUrl ? `<img src="${f.thumbUrl}" alt="">` : '👤';
                     const safeFid = f.faceId.replace(/'/g, "\\'");
                     const safeRel = relPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     const safeThumb = (f.thumbUrl || '').replace(/'/g, "\\'");
                     const safeName = (f.displayName || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    return `<button type="button" class="fs-face-chip" onclick="openPersonPickerForFace('${safeRel}', '${safeFid}', '${(f.personId || '').replace(/'/g, "\\'")}', '${safeThumb}')" title="클릭해서 인물 수정">${imgTag}<span>${safeName}</span></button>`;
+                    return `<button type="button" class="fs-face-chip" data-face-idx="${idx}" onmouseenter="showFaceBoxOverlay(${idx})" onmouseleave="hideFaceBoxOverlay()" onfocus="showFaceBoxOverlay(${idx})" onblur="hideFaceBoxOverlay()" ontouchstart="showFaceBoxOverlay(${idx})" onclick="openPersonPickerForFace('${safeRel}', '${safeFid}', '${(f.personId || '').replace(/'/g, "\\'")}', '${safeThumb}', ${idx})" title="마우스 올리면 위치 표시 · 클릭하면 인물 수정">${imgTag}<span>${safeName}</span></button>`;
                 }).join('');
                 bar.style.display = 'flex';
             } catch (_) {}
+        }
+
+        function showFaceBoxOverlay(idx) {
+            const boxEl = document.getElementById('fs-face-box');
+            const lblEl = document.getElementById('fs-face-box-label');
+            const stage = document.getElementById('fs-stage');
+            const img = document.querySelector('#fullscreen-content img');
+            const face = fsCurrentFaces[idx];
+            if (!boxEl || !stage || !img || !face || !Array.isArray(face.box) || face.box.length !== 4) {
+                hideFaceBoxOverlay();
+                return;
+            }
+            const nw = img.naturalWidth;
+            const nh = img.naturalHeight;
+            if (!nw || !nh) return;
+
+            const ir = img.getBoundingClientRect();
+            const sr = stage.getBoundingClientRect();
+            const scale = Math.min(ir.width / nw, ir.height / nh);
+            const renderedW = nw * scale;
+            const renderedH = nh * scale;
+            const offsetX = (ir.left - sr.left) + (ir.width - renderedW) / 2;
+            const offsetY = (ir.top - sr.top) + (ir.height - renderedH) / 2;
+
+            const [bx, by, bw, bh] = face.box;
+            // Add subtle 8% padding around face bbox for comfortable framing
+            const padX = bw * 0.08;
+            const padY = bh * 0.08;
+            const left = offsetX + Math.max(0, bx - padX) * scale;
+            const top = offsetY + Math.max(0, by - padY) * scale;
+            const width = Math.min(nw - Math.max(0, bx - padX), bw + padX * 2) * scale;
+            const height = Math.min(nh - Math.max(0, by - padY), bh + padY * 2) * scale;
+
+            boxEl.style.left = `${left}px`;
+            boxEl.style.top = `${top}px`;
+            boxEl.style.width = `${Math.max(24, width)}px`;
+            boxEl.style.height = `${Math.max(24, height)}px`;
+            boxEl.classList.toggle('label-below', top < 38);
+            if (lblEl) lblEl.textContent = `👤 ${face.displayName || '미분류'}`;
+            boxEl.style.display = 'block';
+
+            document.querySelectorAll('#fs-faces-bar .fs-face-chip').forEach((chip) => {
+                chip.classList.toggle('is-active', Number(chip.dataset.faceIdx) === idx);
+            });
+        }
+
+        function hideFaceBoxOverlay() {
+            const boxEl = document.getElementById('fs-face-box');
+            if (boxEl) boxEl.style.display = 'none';
+            document.querySelectorAll('#fs-faces-bar .fs-face-chip.is-active').forEach((chip) => {
+                chip.classList.remove('is-active');
+            });
         }
 
         async function fetchAllPeopleForPicker() {
@@ -1242,7 +1334,8 @@
             return pickerPeopleCache;
         }
 
-        async function openPersonPickerForFace(relPath, faceId, currentPersonId, thumbUrl) {
+        async function openPersonPickerForFace(relPath, faceId, currentPersonId, thumbUrl, faceIdx) {
+            if (typeof faceIdx === 'number') showFaceBoxOverlay(faceIdx);
             pickerContext = { mode: 'single', relPath, faceId, currentPersonId };
             const img = document.getElementById('picker-face-preview');
             if (thumbUrl) {
@@ -1354,6 +1447,7 @@
         function closePersonPicker() {
             document.getElementById('person-picker-modal').style.display = 'none';
             pickerContext = null;
+            hideFaceBoxOverlay();
         }
 
         function submitPickerNewPerson() {
@@ -1543,6 +1637,7 @@
         }
 
         function closeFullscreen() {
+            hideFaceBoxOverlay();
             const overlay = document.getElementById('fullscreen-overlay');
             overlay.style.display = 'none';
             document.getElementById('fullscreen-content').innerHTML = '';

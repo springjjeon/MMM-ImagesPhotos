@@ -178,6 +178,7 @@ function getPhotoPeople(relPath) {
 				displayName: p ? formatDisplayName(p) : "미분류",
 				hidden: p ? Boolean(p.hidden) : false,
 				thumbUrl: f.faceId ? `/face-thumb/${encodeURIComponent(f.faceId)}.jpg` : "",
+				box: Array.isArray(f.box) && f.box.length === 4 ? f.box : null,
 				manual: Boolean(f.manual)
 			};
 		});
