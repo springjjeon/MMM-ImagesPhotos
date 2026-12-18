@@ -5,6 +5,7 @@ const fs = require("fs");
 const QRCode = require("qrcode");
 
 const { getOrCreateThumbnail } = require("./lib/thumb-utils");
+const { FACE_THUMBS_DIR } = require("./lib/people-utils");
 const { resolveSafeUploadPath } = require("./lib/file-utils");
 const createMainRouter = require("./routes/main");
 const createManagementRouter = require("./routes/management");
@@ -225,6 +226,20 @@ app.use("/thumb", async (req, res) => {
 		}
 		res.status(404).send("Not found");
 	}
+});
+
+// --- Cached 160px Face Portrait Thumbnail Endpoint ---
+app.get("/face-thumb/:faceFile", (req, res) => {
+	const raw = path.basename(String(req.params.faceFile || ""));
+	if (!/^[a-zA-Z0-9_-]+\.jpg$/.test(raw)) {
+		return res.status(400).send("Invalid face thumbnail");
+	}
+	const full = path.join(FACE_THUMBS_DIR, raw);
+	if (!fs.existsSync(full)) {
+		return res.status(404).send("Not found");
+	}
+	res.setHeader("Cache-Control", "public, max-age=86400");
+	res.sendFile(full);
 });
 
 // --- Routers ---

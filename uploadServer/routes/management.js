@@ -11,6 +11,7 @@ const {
 	restartMagicMirror
 } = require("../lib/process-utils");
 const videoQueue = require("../lib/video-queue");
+const peopleUtils = require("../lib/people-utils");
 const { render } = require("../lib/view-renderer");
 
 const THUMB_DIR = path.join(__dirname, "..", "..", ".cache", "thumbs");
@@ -68,6 +69,7 @@ function readDisplayStateSync() {
 		galleryMode: false,
 		filterMode: "all",
 		filterFolder: "",
+		filterPerson: "",
 		updateIntervalMs: 9000,
 		motionStyle: "cinematic",
 		transitionMode: "black"
@@ -78,8 +80,9 @@ function readDisplayStateSync() {
 			if (parsed && typeof parsed === "object") {
 				return {
 					galleryMode: Boolean(parsed.galleryMode),
-					filterMode: ["all", "favorites", "faces", "videos", "folder"].includes(parsed.filterMode) ? parsed.filterMode : "all",
+					filterMode: ["all", "favorites", "faces", "videos", "folder", "person"].includes(parsed.filterMode) ? parsed.filterMode : "all",
 					filterFolder: typeof parsed.filterFolder === "string" ? parsed.filterFolder : "",
+					filterPerson: typeof parsed.filterPerson === "string" ? parsed.filterPerson : "",
 					updateIntervalMs: typeof parsed.updateIntervalMs === "number" && parsed.updateIntervalMs >= 3000 ? Math.min(120000, Math.round(parsed.updateIntervalMs)) : 9000,
 					motionStyle: ["cinematic", "calm", "still"].includes(parsed.motionStyle) ? parsed.motionStyle : "cinematic",
 					transitionMode: ["black", "crossfade"].includes(parsed.transitionMode) ? parsed.transitionMode : "black"
@@ -196,26 +199,65 @@ function createManagementRouter(uploadDir) {
 		}
 	});
 
-	// --- Photo Management Page (Folder + Virtual Albums + Search + Ajax + Swipe + Batch + Rotate) ---
+	// --- Photo Management Page (Folder + Virtual Albums + Person Album + Search + Ajax + Swipe + Batch + Rotate) ---
 	router.get("/photos", async (req, res) => {
 		const virtual = (req.query.virtual || "").toString().trim().toLowerCase();
+		const personId = (req.query.personId || "").toString().trim();
 		const folderName = (req.query.folderName || "").toString().trim();
 		const sortBy = (req.query.sortBy || "exif_desc").toString().trim();
 		const queryText = (req.query.q || "").toString().trim();
 		const showAll = req.query.showAll === "1";
 
-		const isVirtual = ["favorites", "recent", "videos", "all"].includes(virtual);
+		const isPersonView = Boolean(personId);
+		const isVirtual = isPersonView || ["favorites", "recent", "videos", "all"].includes(virtual);
 		if (!isVirtual && !folderName) {
 			return res.redirect("/#folders");
 		}
 
 		let displayName = "";
 		let subfolderListHtml = "";
+		let personHeaderHtml = "";
 		let mediaFiles = [];
 		let totalCount = 0;
 		let truncatedNoticeHtml = "";
 
-		if (isVirtual) {
+		if (isPersonView) {
+			const person = peopleUtils.getPersonById(personId);
+			if (!person) {
+				return res.status(404).send('<h1>❌ 해당 인물을 찾을 수 없습니다.</h1><a href="/#folders">돌아가기</a>');
+			}
+			const personPaths = peopleUtils.getPhotoRelPathsForPerson(personId);
+			displayName = `👤 ${person.displayName}`;
+			mediaFiles = fileUtils
+				.getAllMediaFiles(uploadDir, { mode: "all", sortBy, query: queryText })
+				.filter((f) => personPaths.has(f.relPath));
+			totalCount = mediaFiles.length;
+			if (!queryText && !showAll && mediaFiles.length > 240) {
+				mediaFiles = mediaFiles.slice(0, 240);
+				truncatedNoticeHtml = `
+					<div class="truncation-banner">
+						전체 ${totalCount}개 중 최신 240개를 표시 중입니다.
+						<a href="/manage/photos?personId=${encodeURIComponent(personId)}&sortBy=${encodeURIComponent(sortBy)}&showAll=1" class="mini-link-btn">전체 ${totalCount}개 모두 보기</a>
+					</div>`;
+			}
+
+			const avatarHtml = person.coverThumbUrl
+				? `<img src="${escapeHtml(person.coverThumbUrl)}" alt="${escapeHtml(person.displayName)}" class="person-banner-avatar">`
+				: `<div class="person-banner-avatar person-banner-placeholder">👤</div>`;
+			personHeaderHtml = `
+				<div class="person-banner" id="person-banner" data-person-id="${escapeHtml(person.id)}" data-person-name="${escapeHtml(person.name)}" data-person-hidden="${person.hidden ? "1" : "0"}">
+					${avatarHtml}
+					<div class="person-banner-body">
+						<div class="person-banner-title" id="person-banner-title">${escapeHtml(person.displayName)}</div>
+						<div class="person-banner-sub">인식된 사진 ${totalCount}장${person.hidden ? " · 숨김 상태" : ""}</div>
+						<div class="person-banner-actions">
+							<button type="button" class="batch-btn info-btn" onclick="playPersonOnFrame('${escapeHtml(person.id)}')">📺 이 인물만 액자 재생</button>
+							<button type="button" class="batch-btn show-all-btn" onclick="renameCurrentPerson()">✏️ 이름 변경</button>
+							<button type="button" class="batch-btn hide-all-btn" onclick="toggleHideCurrentPerson()">${person.hidden ? "👁️ 인물 보이기" : "🙈 인물 숨기기"}</button>
+						</div>
+					</div>
+				</div>`;
+		} else if (isVirtual) {
 			const titles = {
 				favorites: "⭐ 전체 즐겨찾기",
 				recent: "🆕 최근 촬영 사진",
@@ -329,7 +371,8 @@ function createManagementRouter(uploadDir) {
 
 		const buildSortUrl = (key) => {
 			const params = new URLSearchParams();
-			if (isVirtual) params.set("virtual", virtual);
+			if (isPersonView) params.set("personId", personId);
+			else if (isVirtual) params.set("virtual", virtual);
 			else params.set("folderName", folderName);
 			params.set("sortBy", key);
 			if (queryText) params.set("q", queryText);
@@ -343,10 +386,10 @@ function createManagementRouter(uploadDir) {
 
 		const virtualTabsHtml = `
 			<div class="virtual-tabs">
+				<a href="/#folders" class="vtab ${isPersonView ? "active" : ""}">👥 인물 앨범</a>
 				<a href="/manage/photos?virtual=favorites" class="vtab ${virtual === "favorites" ? "active" : ""}">⭐ 전체 즐겨찾기</a>
 				<a href="/manage/photos?virtual=recent" class="vtab ${virtual === "recent" ? "active" : ""}">🆕 최근 촬영순</a>
 				<a href="/manage/photos?virtual=videos" class="vtab ${virtual === "videos" ? "active" : ""}">🎬 전체 동영상</a>
-				<a href="/#folders" class="vtab">📁 폴더 목록</a>
 			</div>`;
 
 		const pageContent = render("manage-photos", {
@@ -357,6 +400,7 @@ function createManagementRouter(uploadDir) {
 			isVirtualClass: isVirtual ? "is-virtual" : "",
 			queryText: escapeHtml(queryText),
 			virtualTabsHtml,
+			personHeaderHtml,
 			sortLinks,
 			subfolderListHtml,
 			truncatedNoticeHtml,
@@ -519,10 +563,11 @@ function createManagementRouter(uploadDir) {
 		const body = req.body || {};
 		const next = readDisplayStateSync();
 		if (typeof body.galleryMode === "boolean") next.galleryMode = body.galleryMode;
-		if (typeof body.filterMode === "string" && ["all", "favorites", "faces", "videos", "folder"].includes(body.filterMode)) {
+		if (typeof body.filterMode === "string" && ["all", "favorites", "faces", "videos", "folder", "person"].includes(body.filterMode)) {
 			next.filterMode = body.filterMode;
 		}
 		if (typeof body.filterFolder === "string") next.filterFolder = body.filterFolder;
+		if (typeof body.filterPerson === "string") next.filterPerson = body.filterPerson;
 		if (typeof body.updateIntervalMs === "number" && !Number.isNaN(body.updateIntervalMs)) {
 			next.updateIntervalMs = Math.max(3000, Math.min(120000, Math.round(body.updateIntervalMs)));
 		}
@@ -573,6 +618,81 @@ function createManagementRouter(uploadDir) {
 		});
 	});
 
+	// --- People Recognition & Album Management APIs ---
+	router.get("/api/people", (req, res) => {
+		res.json({ ok: true, ...peopleUtils.getPeopleSummary() });
+	});
+
+	router.get("/api/people/photo", (req, res) => {
+		const relPath = (req.query.relPath || "").toString().trim();
+		if (!relPath) return res.status(400).json({ ok: false, error: "사진 경로가 필요합니다." });
+		const summary = peopleUtils.getPeopleSummary();
+		res.json({
+			ok: true,
+			relPath,
+			faces: peopleUtils.getPhotoPeople(relPath),
+			allPeople: summary.people.concat(summary.singletons)
+		});
+	});
+
+	router.post("/api/people/rename", (req, res) => {
+		const personId = req.body && req.body.personId;
+		const name = req.body && typeof req.body.name === "string" ? req.body.name : "";
+		if (!personId) return res.status(400).json({ ok: false, error: "personId가 필요합니다." });
+		const updated = peopleUtils.renamePerson(personId, name);
+		if (!updated) return res.status(404).json({ ok: false, error: "인물을 찾을 수 없습니다." });
+		notifyMagicMirrorRefresh(() => {
+			res.json({ ok: true, person: updated });
+		});
+	});
+
+	router.post("/api/people/hide", (req, res) => {
+		const personId = req.body && req.body.personId;
+		const hidden = Boolean(req.body && req.body.hidden);
+		if (!personId) return res.status(400).json({ ok: false, error: "personId가 필요합니다." });
+		const updated = peopleUtils.setPersonHidden(personId, hidden);
+		if (!updated) return res.status(404).json({ ok: false, error: "인물을 찾을 수 없습니다." });
+		notifyMagicMirrorRefresh(() => {
+			res.json({ ok: true, person: updated });
+		});
+	});
+
+	router.post("/api/people/merge", (req, res) => {
+		const targetId = req.body && req.body.targetId;
+		const sourceIds = req.body && req.body.sourceIds;
+		const name = req.body && req.body.name;
+		try {
+			const result = peopleUtils.mergePeople(targetId, sourceIds, name);
+			notifyMagicMirrorRefresh(() => {
+				res.json({ ok: true, ...result });
+			});
+		} catch (err) {
+			res.status(400).json({ ok: false, error: err.message });
+		}
+	});
+
+	router.post("/api/people/reassign-face", (req, res) => {
+		const { relPath, faceId, targetPersonId, newName } = req.body || {};
+		try {
+			const result = peopleUtils.reassignFace(relPath, faceId, targetPersonId, newName);
+			notifyMagicMirrorRefresh(() => {
+				res.json({ ok: true, ...result });
+			});
+		} catch (err) {
+			res.status(400).json({ ok: false, error: err.message });
+		}
+	});
+
+	router.post("/api/people/scan", (req, res) => {
+		const mode = (req.body && req.body.mode) || "incremental";
+		const allowed = ["incremental", "full", "recluster"];
+		if (!allowed.includes(mode)) {
+			return res.status(400).json({ ok: false, error: "지원하지 않는 스캔 모드입니다." });
+		}
+		const result = peopleUtils.triggerBackgroundScan({ mode });
+		res.json({ ok: true, ...result });
+	});
+
 	// --- Remote Control & System Health APIs ---
 	router.get("/api/system-status", async (req, res) => {
 		const allDirs = await fileUtils.getDirectories(uploadDir);
@@ -607,6 +727,11 @@ function createManagementRouter(uploadDir) {
 								favoriteCount: favSet.size,
 								thumbCacheCount,
 								visibleFolders,
+								peopleList: peopleUtils.getPeopleSummary().people.slice(0, 40),
+								peopleSummary: (() => {
+									const s = peopleUtils.getPeopleSummary();
+									return { totalPeople: s.totalPeople, namedCount: s.namedCount, mainCount: s.people.length, scanning: Boolean(s.progress && s.progress.running) };
+								})(),
 								mm: mmStatus,
 								videoQueue: videoQueue.getStatus()
 							});

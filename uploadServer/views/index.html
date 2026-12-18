@@ -665,6 +665,132 @@
             background: rgba(76, 110, 245, 0.1);
         }
 
+        /* People Albums Grid */
+        .people-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+            gap: 12px 8px;
+            margin-top: 6px;
+        }
+        .person-tile {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-decoration: none;
+            color: var(--text);
+            cursor: pointer;
+            padding: 6px 4px;
+            border-radius: 12px;
+            border: 1.5px solid transparent;
+            transition: background 0.15s, border-color 0.15s, transform 0.1s;
+        }
+        .person-tile:active { transform: scale(0.96); }
+        .person-tile.is-merge-selected {
+            border-color: var(--primary);
+            background: rgba(76, 110, 245, 0.12);
+        }
+        .person-avatar-wrap {
+            position: relative;
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            overflow: hidden;
+            background: var(--surface-alt);
+            border: 2.5px solid var(--border);
+            margin-bottom: 6px;
+            flex-shrink: 0;
+        }
+        .person-tile.is-named .person-avatar-wrap {
+            border-color: var(--primary);
+        }
+        .person-avatar-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .person-merge-check {
+            display: none;
+            position: absolute;
+            inset: 0;
+            background: rgba(76, 110, 245, 0.58);
+            color: #fff;
+            font-size: 24px;
+            font-weight: 900;
+            align-items: center;
+            justify-content: center;
+        }
+        .person-tile.is-merge-selected .person-merge-check {
+            display: flex;
+        }
+        .person-edit-dot {
+            position: absolute;
+            top: 4px;
+            right: 6px;
+            width: 24px;
+            height: 24px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+            z-index: 3;
+        }
+        .person-name-lbl {
+            font-size: 12.5px;
+            font-weight: 700;
+            max-width: 82px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: center;
+        }
+        .person-count-lbl {
+            font-size: 11px;
+            color: var(--muted);
+            font-weight: 600;
+        }
+        .people-merge-bar {
+            display: none;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            border-radius: 12px;
+            background: rgba(76, 110, 245, 0.12);
+            border: 1px solid rgba(76, 110, 245, 0.35);
+            font-size: 13px;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .people-scan-box {
+            display: none;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            border-radius: 12px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            font-size: 12.5px;
+        }
+        .people-extra-details {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border);
+        }
+        .people-extra-details summary {
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--muted);
+            user-select: none;
+        }
+
         /* Toast */
         #app-toast {
             position: fixed;
@@ -724,10 +850,12 @@
                         <button type="button" class="pill" data-mode="all" onclick="setFilterMode('all')">전체</button>
                         <button type="button" class="pill" data-mode="favorites" onclick="setFilterMode('favorites')">⭐ 즐겨찾기만</button>
                         <button type="button" class="pill" data-mode="faces" onclick="setFilterMode('faces')">👤 인물만</button>
+                        <button type="button" class="pill" data-mode="person" onclick="setFilterMode('person')">👥 특정 인물</button>
                         <button type="button" class="pill" data-mode="videos" onclick="setFilterMode('videos')">🎬 동영상만</button>
                         <button type="button" class="pill" data-mode="folder" onclick="setFilterMode('folder')">📁 폴더 선택</button>
                     </div>
                     <select id="filter-folder-select" class="select-input" style="margin-top:8px;display:none;" onchange="setFilterFolder(this.value)"></select>
+                    <select id="filter-person-select" class="select-input" style="margin-top:8px;display:none;" onchange="setFilterPerson(this.value)"></select>
                 </div>
 
                 <!-- 전환 속도 -->
@@ -838,6 +966,41 @@
                 </form>
             </div>
 
+            <div class="card" id="people-albums-card">
+                <div class="card-header-row">
+                    <h3>👥 인물별 앨범 <span id="people-count-badge" style="font-size:12px;color:var(--muted);font-weight:600;"></span></h3>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="mini-btn neutral" id="people-merge-toggle-btn" onclick="togglePeopleMergeMode()">🔀 병합</button>
+                        <button type="button" class="mini-btn neutral" onclick="triggerPeopleScan('incremental')">🔄 스캔</button>
+                    </div>
+                </div>
+                <div id="people-scan-box" class="people-scan-box">
+                    <div style="display:flex;justify-content:space-between;font-weight:700;">
+                        <span id="people-scan-msg">얼굴 인식 스캔 중...</span>
+                        <span id="people-scan-pct">0%</span>
+                    </div>
+                    <div class="progress-track"><div id="people-scan-fill" class="progress-fill"></div></div>
+                </div>
+                <div id="people-merge-bar" class="people-merge-bar">
+                    <span id="people-merge-label" style="font-weight:700;">합칠 인물 2명 이상 선택</span>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="mini-btn success" onclick="executePeopleMerge()">✅ 합치기</button>
+                        <button type="button" class="mini-btn neutral" onclick="togglePeopleMergeMode(false)">취소</button>
+                    </div>
+                </div>
+                <div id="people-main-grid" class="people-grid">
+                    <div style="grid-column:1/-1;font-size:13px;color:var(--muted);padding:10px 0;">인물 목록을 불러오는 중...</div>
+                </div>
+                <details id="people-singletons-details" class="people-extra-details" style="display:none;">
+                    <summary id="people-singletons-summary">기타 인물 (1장만 나온 얼굴)</summary>
+                    <div id="people-singletons-grid" class="people-grid" style="margin-top:10px;"></div>
+                </details>
+                <details id="people-hidden-details" class="people-extra-details" style="display:none;">
+                    <summary id="people-hidden-summary">숨긴 인물</summary>
+                    <div id="people-hidden-grid" class="people-grid" style="margin-top:10px;"></div>
+                </details>
+            </div>
+
             {{folderListHtml}}
         </section>
 
@@ -862,6 +1025,8 @@
                     <form action="/manage/convert-all-videos" method="post" onsubmit="return confirm('모든 동영상을 검사하고 필요한 경우 백그라운드에서 변환합니다. 계속하시겠습니까?');" style="margin:0;">
                         <button type="submit" class="toolbar-btn" style="background:#f08c00;">📹 전체 동영상 최적화</button>
                     </form>
+                    <button type="button" class="toolbar-btn" style="background:#7048e8;" onclick="triggerPeopleScan('incremental')">👥 인물 인식 스캔</button>
+                    <button type="button" class="toolbar-btn" style="background:#1c7ed6;" onclick="triggerPeopleScan('recluster')">🧩 미지정 인물 재분류</button>
                 </div>
                 <p id="restart-status" style="display:none;margin:10px 0 0;font-size:13px;font-weight:600;"></p>
             </div>
@@ -880,8 +1045,12 @@
     </nav>
 
     <script>
-        let currentDisplayState = { galleryMode: false, filterMode: 'all', filterFolder: '', updateIntervalMs: 9000, motionStyle: 'cinematic', transitionMode: 'black' };
+        let currentDisplayState = { galleryMode: false, filterMode: 'all', filterFolder: '', filterPerson: '', updateIntervalMs: 9000, motionStyle: 'cinematic', transitionMode: 'black' };
         let knownVisibleFolders = [];
+        let knownPeopleList = [];
+        let peopleMergeMode = false;
+        let peopleMergeSelection = [];
+        let peoplePollTimer = null;
         let selectedUploadFiles = [];
         let toastTimer = null;
 
@@ -1042,6 +1211,18 @@
                         .join('');
                 }
             }
+            const psel = document.getElementById('filter-person-select');
+            if (psel) {
+                psel.style.display = currentDisplayState.filterMode === 'person' ? 'block' : 'none';
+                if (knownPeopleList.length > 0) {
+                    const prevP = currentDisplayState.filterPerson || psel.value;
+                    psel.innerHTML = knownPeopleList
+                        .map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === prevP ? 'selected' : ''}>👤 ${escapeHtml(p.displayName)} (${p.photoCount}장)</option>`)
+                        .join('');
+                } else {
+                    psel.innerHTML = '<option value="">인식된 인물이 아직 없습니다</option>';
+                }
+            }
         }
 
         async function updateDisplayState(patch, successMsg) {
@@ -1058,6 +1239,7 @@
                     galleryMode: Boolean(data.galleryMode),
                     filterMode: data.filterMode || 'all',
                     filterFolder: data.filterFolder || '',
+                    filterPerson: data.filterPerson || '',
                     updateIntervalMs: Number(data.updateIntervalMs || 9000),
                     motionStyle: data.motionStyle || 'cinematic',
                     transitionMode: data.transitionMode || 'black'
@@ -1079,6 +1261,14 @@
             if (mode === 'folder') {
                 const folder = currentDisplayState.filterFolder || knownVisibleFolders[0] || '';
                 updateDisplayState({ filterMode: 'folder', filterFolder: folder }, `📁 폴더 필터: ${folder || '(없음)'}`);
+            } else if (mode === 'person') {
+                const person = currentDisplayState.filterPerson || (knownPeopleList[0] ? knownPeopleList[0].id : '');
+                if (!person) {
+                    showToast('👥 먼저 앨범 탭에서 인물 인식을 완료해 주세요.');
+                    return;
+                }
+                const pObj = knownPeopleList.find((p) => p.id === person);
+                updateDisplayState({ filterMode: 'person', filterPerson: person }, `👥 인물 필터: ${pObj ? pObj.displayName : person}`);
             } else {
                 const names = { all: '전체', favorites: '⭐ 즐겨찾기만', faces: '👤 인물만', videos: '🎬 동영상만' };
                 updateDisplayState({ filterMode: mode }, `🎯 필터 변경: ${names[mode] || mode}`);
@@ -1087,6 +1277,11 @@
 
         function setFilterFolder(folder) {
             updateDisplayState({ filterMode: 'folder', filterFolder: folder }, `📁 폴더 필터: ${folder}`);
+        }
+
+        function setFilterPerson(personId) {
+            const pObj = knownPeopleList.find((p) => p.id === personId);
+            updateDisplayState({ filterMode: 'person', filterPerson: personId }, `👥 인물 필터: ${pObj ? pObj.displayName : personId}`);
         }
 
         function setSlideSpeed(ms) {
@@ -1154,6 +1349,7 @@
                 document.getElementById('st-disk').textContent = data.disk ? `${data.disk.avail} (${data.disk.percent})` : '-';
 
                 if (Array.isArray(data.visibleFolders)) knownVisibleFolders = data.visibleFolders;
+                if (Array.isArray(data.peopleList)) knownPeopleList = data.peopleList;
                 if (data.displayState) {
                     currentDisplayState = data.displayState;
                     renderDisplayStateUi();
@@ -1168,12 +1364,14 @@
                 const vFav = document.getElementById('v-fav-count');
                 if (vFav) vFav.textContent = `${favCount}장`;
 
+                const pSum = data.peopleSummary || {};
+                const peopleTxt = pSum.mainCount ? ` · 👥${pSum.mainCount}명` : '';
                 if (data.mm) {
-                    document.getElementById('st-cache').textContent = `👤${data.mm.faceCacheCount} · ⭐${favCount}`;
+                    document.getElementById('st-cache').textContent = `👤${data.mm.faceCacheCount}${peopleTxt} · ⭐${favCount}`;
                     const pauseBtn = document.getElementById('pause-btn');
                     if (pauseBtn) pauseBtn.textContent = data.mm.paused ? '▶️ 재생 재개' : '⏯️ 일시정지';
                 } else {
-                    document.getElementById('st-cache').textContent = `⭐${favCount}`;
+                    document.getElementById('st-cache').textContent = `⭐${favCount}${peopleTxt}`;
                 }
 
                 renderNowPlaying(data.mm, data.mmRunning);
@@ -1467,6 +1665,226 @@
             xhr.send(formData);
         }
 
+        // --- People Albums UI (View, Rename, Merge, Unhide, Scan Progress) ---
+        function renderPersonTileHtml(p, isHiddenList) {
+            const isSel = peopleMergeSelection.includes(p.id);
+            const avatar = p.coverThumbUrl
+                ? `<img src="${escapeHtml(p.coverThumbUrl)}" alt="${escapeHtml(p.displayName)}" loading="lazy">`
+                : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:26px;">👤</div>`;
+            const safeId = escapeHtml(p.id);
+            const safeNameJs = (p.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeDispJs = (p.displayName || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const cornerBtn = isHiddenList
+                ? `<button type="button" class="person-edit-dot" title="숨김 해제" onclick="event.stopPropagation(); unhidePersonQuick('${safeId}')">👁️</button>`
+                : `<button type="button" class="person-edit-dot" title="이름 변경" onclick="event.stopPropagation(); renamePersonQuick('${safeId}', '${safeNameJs}', '${safeDispJs}')">✏️</button>`;
+
+            return `
+                <div class="person-tile ${p.name ? 'is-named' : ''} ${isSel ? 'is-merge-selected' : ''}" data-pid="${safeId}" onclick="handlePersonTileClick('${safeId}')">
+                    ${peopleMergeMode ? '' : cornerBtn}
+                    <div class="person-avatar-wrap">
+                        ${avatar}
+                        <div class="person-merge-check">✓</div>
+                    </div>
+                    <div class="person-name-lbl" title="${escapeHtml(p.displayName)}">${escapeHtml(p.displayName)}</div>
+                    <div class="person-count-lbl">${p.photoCount}장</div>
+                </div>`;
+        }
+
+        function handlePersonTileClick(personId) {
+            if (peopleMergeMode) {
+                const idx = peopleMergeSelection.indexOf(personId);
+                if (idx >= 0) peopleMergeSelection.splice(idx, 1);
+                else peopleMergeSelection.push(personId);
+                document.querySelectorAll(`.person-tile[data-pid="${personId}"]`).forEach((el) => {
+                    el.classList.toggle('is-merge-selected', peopleMergeSelection.includes(personId));
+                });
+                const lbl = document.getElementById('people-merge-label');
+                if (lbl) lbl.textContent = peopleMergeSelection.length > 0 ? `${peopleMergeSelection.length}명 선택됨` : '합칠 인물 2명 이상 선택';
+                return;
+            }
+            window.location.href = `/manage/photos?personId=${encodeURIComponent(personId)}`;
+        }
+
+        function togglePeopleMergeMode(force) {
+            peopleMergeMode = typeof force === 'boolean' ? force : !peopleMergeMode;
+            peopleMergeSelection = [];
+            const bar = document.getElementById('people-merge-bar');
+            const btn = document.getElementById('people-merge-toggle-btn');
+            if (bar) bar.style.display = peopleMergeMode ? 'flex' : 'none';
+            if (btn) btn.textContent = peopleMergeMode ? '✖️ 취소' : '🔀 병합';
+            const lbl = document.getElementById('people-merge-label');
+            if (lbl) lbl.textContent = '합칠 인물 2명 이상 선택';
+            loadPeopleAlbums();
+        }
+
+        async function executePeopleMerge() {
+            if (peopleMergeSelection.length < 2) {
+                showToast('🔀 합칠 인물을 2명 이상 선택해 주세요.');
+                return;
+            }
+            const firstObj = knownPeopleList.find((p) => p.id === peopleMergeSelection[0]);
+            const defaultName = firstObj && firstObj.name ? firstObj.name : '';
+            const chosenName = prompt(
+                `선택한 ${peopleMergeSelection.length}명을 한 인물로 합칩니다.\n사용할 이름을 입력하세요 (비워두면 기존 이름 유지):`,
+                defaultName
+            );
+            if (chosenName === null) return;
+            const targetId = peopleMergeSelection[0];
+            const sourceIds = peopleMergeSelection.slice(1);
+            showToast('🔀 인물 병합 중...');
+            try {
+                const res = await fetch('/manage/api/people/merge', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ targetId, sourceIds, name: chosenName.trim() })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '병합 실패');
+                showToast(`✅ "${data.target.displayName}"(으)로 합쳤습니다! (${data.target.photoCount}장)`);
+                peopleMergeMode = false;
+                peopleMergeSelection = [];
+                document.getElementById('people-merge-bar').style.display = 'none';
+                document.getElementById('people-merge-toggle-btn').textContent = '🔀 병합';
+                loadPeopleAlbums();
+                loadSystemStatus();
+            } catch (err) {
+                showToast(`❌ 병합 실패: ${err.message}`);
+            }
+        }
+
+        async function renamePersonQuick(personId, currentName, displayName) {
+            const nextName = prompt(`"${displayName}"의 이름을 입력하세요 (비우면 이름 해제):`, currentName || '');
+            if (nextName === null) return;
+            try {
+                const res = await fetch('/manage/api/people/rename', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ personId, name: nextName.trim() })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '변경 실패');
+                showToast(`✅ 이름이 "${data.person.displayName}"(으)로 저장되었습니다.`);
+                loadPeopleAlbums();
+                loadSystemStatus();
+            } catch (err) {
+                showToast(`❌ 이름 변경 실패: ${err.message}`);
+            }
+        }
+
+        async function unhidePersonQuick(personId) {
+            try {
+                const res = await fetch('/manage/api/people/hide', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ personId, hidden: false })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '해제 실패');
+                showToast(`👁️ "${data.person.displayName}" 숨김을 해제했습니다.`);
+                loadPeopleAlbums();
+            } catch (err) {
+                showToast(`❌ 실패: ${err.message}`);
+            }
+        }
+
+        async function triggerPeopleScan(mode) {
+            if (mode === 'recluster' && !confirm('이름을 붙이지 않은 인물들만 다시 군집화할까요? (지정한 이름과 병합 내역은 유지됩니다.)')) {
+                return;
+            }
+            showToast('⏳ 인물 인식 스캔을 시작합니다...');
+            try {
+                const res = await fetch('/manage/api/people/scan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mode })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '실패');
+                showToast(data.alreadyRunning ? '⏳ 이미 스캔이 진행 중입니다.' : '👥 백그라운드 인물 스캔이 시작되었습니다!');
+                loadPeopleAlbums();
+            } catch (err) {
+                showToast(`❌ 스캔 시작 실패: ${err.message}`);
+            }
+        }
+
+        async function loadPeopleAlbums() {
+            try {
+                const res = await fetch('/manage/api/people');
+                const data = await res.json();
+                if (!data.ok) return;
+
+                const mainList = Array.isArray(data.people) ? data.people : [];
+                const singletons = Array.isArray(data.singletons) ? data.singletons : [];
+                const hiddenList = Array.isArray(data.hidden) ? data.hidden : [];
+                knownPeopleList = mainList.slice(0, 40);
+
+                const badge = document.getElementById('people-count-badge');
+                if (badge) {
+                    badge.textContent = mainList.length > 0 ? `(${mainList.length}명${data.namedCount ? ` · 이름 ${data.namedCount}명` : ''})` : '';
+                }
+
+                const prog = data.progress || {};
+                const scanBox = document.getElementById('people-scan-box');
+                if (scanBox) {
+                    if (prog.running) {
+                        scanBox.style.display = 'block';
+                        const pct = prog.total > 0 ? Math.min(100, Math.round((prog.scanned / prog.total) * 100)) : 0;
+                        document.getElementById('people-scan-msg').textContent = `⚙️ ${prog.message || '사진 얼굴 분석 중...'}`;
+                        document.getElementById('people-scan-pct').textContent = `${pct}%`;
+                        document.getElementById('people-scan-fill').style.width = `${pct}%`;
+                        if (!peoplePollTimer) {
+                            peoplePollTimer = setInterval(loadPeopleAlbums, 2500);
+                        }
+                    } else {
+                        scanBox.style.display = 'none';
+                        if (peoplePollTimer) {
+                            clearInterval(peoplePollTimer);
+                            peoplePollTimer = null;
+                        }
+                    }
+                }
+
+                const mainGrid = document.getElementById('people-main-grid');
+                if (mainGrid) {
+                    if (mainList.length > 0) {
+                        mainGrid.innerHTML = mainList.map((p) => renderPersonTileHtml(p, false)).join('');
+                    } else {
+                        mainGrid.innerHTML = `<div style="grid-column:1/-1;font-size:13px;color:var(--muted);padding:10px 0;">${prog.running ? '👥 전체 사진의 얼굴을 분석하고 있습니다. 잠시 후 자동으로 표시됩니다...' : '아직 분류된 인물이 없습니다. 우측 상단 [🔄 스캔]을 눌러 시작해 보세요.'}</div>`;
+                    }
+                }
+
+                const sDet = document.getElementById('people-singletons-details');
+                const sSum = document.getElementById('people-singletons-summary');
+                const sGrid = document.getElementById('people-singletons-grid');
+                if (sDet && sSum && sGrid) {
+                    if (singletons.length > 0) {
+                        sDet.style.display = 'block';
+                        sSum.textContent = `기타 인물 · 1장만 나온 얼굴 (${singletons.length}명)`;
+                        sGrid.innerHTML = singletons.slice(0, 60).map((p) => renderPersonTileHtml(p, false)).join('');
+                    } else {
+                        sDet.style.display = 'none';
+                    }
+                }
+
+                const hDet = document.getElementById('people-hidden-details');
+                const hSum = document.getElementById('people-hidden-summary');
+                const hGrid = document.getElementById('people-hidden-grid');
+                if (hDet && hSum && hGrid) {
+                    if (hiddenList.length > 0) {
+                        hDet.style.display = 'block';
+                        hSum.textContent = `🙈 숨긴 인물 (${hiddenList.length}명)`;
+                        hGrid.innerHTML = hiddenList.map((p) => renderPersonTileHtml(p, true)).join('');
+                    } else {
+                        hDet.style.display = 'none';
+                    }
+                }
+
+                renderDisplayStateUi();
+            } catch (err) {
+                console.error('People load failed:', err);
+            }
+        }
+
         // --- Restart MagicMirror ---
         const restartBtn = document.getElementById('restart-mm-btn');
         const restartStatus = document.getElementById('restart-status');
@@ -1499,6 +1917,7 @@
             switchTab(hashTab || savedTab || 'remote');
 
             loadSystemStatus();
+            loadPeopleAlbums();
             setInterval(loadSystemStatus, 10000);
 
             const urlParams = new URLSearchParams(window.location.search);

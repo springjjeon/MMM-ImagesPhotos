@@ -25,6 +25,7 @@ const DIM_CACHE_FILE = path.join(CACHE_DIR, "dimensions-cache.json");
 const FAVORITES_FILE = path.join(CACHE_DIR, "favorites.json");
 const BRIGHTNESS_FILE = path.join(CACHE_DIR, "brightness.json");
 const DISPLAY_STATE_FILE = path.join(CACHE_DIR, "display-state.json");
+const PEOPLE_INDEX_FILE = path.join(CACHE_DIR, "people-index.json");
 const CACHE_SAVE_DEBOUNCE_MS = 3000;
 const FACE_SCRIPT_TIMEOUT_MS = 15000;
 const GEOCODE_TIMEOUT_MS = 10000;
@@ -170,6 +171,7 @@ function loadDisplayState() {
 		galleryMode: false,
 		filterMode: "all",
 		filterFolder: "",
+		filterPerson: "",
 		updateIntervalMs: 9000,
 		motionStyle: "cinematic",
 		transitionMode: "black"
@@ -180,8 +182,9 @@ function loadDisplayState() {
 			if (parsed && typeof parsed === "object") {
 				return {
 					galleryMode: Boolean(parsed.galleryMode),
-					filterMode: ["all", "favorites", "faces", "videos", "folder"].includes(parsed.filterMode) ? parsed.filterMode : "all",
+					filterMode: ["all", "favorites", "faces", "videos", "folder", "person"].includes(parsed.filterMode) ? parsed.filterMode : "all",
 					filterFolder: typeof parsed.filterFolder === "string" ? parsed.filterFolder : "",
+					filterPerson: typeof parsed.filterPerson === "string" ? parsed.filterPerson : "",
 					updateIntervalMs: typeof parsed.updateIntervalMs === "number" && parsed.updateIntervalMs >= 3000 ? Math.min(120000, Math.round(parsed.updateIntervalMs)) : 9000,
 					motionStyle: ["cinematic", "calm", "still"].includes(parsed.motionStyle) ? parsed.motionStyle : "cinematic",
 					transitionMode: ["black", "crossfade"].includes(parsed.transitionMode) ? parsed.transitionMode : "black"
@@ -240,7 +243,9 @@ module.exports = NodeHelper.create({
 	dimCache: {},
 	favorites: new Set(),
 	brightness: 100,
-	displayState: { galleryMode: false, filterMode: "all", filterFolder: "", updateIntervalMs: 9000 },
+	displayState: { galleryMode: false, filterMode: "all", filterFolder: "", filterPerson: "", updateIntervalMs: 9000 },
+	peopleIndex: { people: {}, photos: {} },
+	peopleIndexMtimeMs: 0,
 	faceCacheSaveTimer: null,
 	geocodeCacheSaveTimer: null,
 	dateCacheSaveTimer: null,
@@ -249,6 +254,53 @@ module.exports = NodeHelper.create({
 	currentDisplayed: {},
 	pausedState: false,
 	apiRoutesRegistered: false,
+
+	refreshPeopleIndexIfChanged() {
+		try {
+			if (!fs.existsSync(PEOPLE_INDEX_FILE)) {
+				this.peopleIndex = { people: {}, photos: {} };
+				this.peopleIndexMtimeMs = 0;
+				return this.peopleIndex;
+			}
+			const st = fs.statSync(PEOPLE_INDEX_FILE);
+			if (st.mtimeMs !== this.peopleIndexMtimeMs) {
+				const parsed = JSON.parse(fs.readFileSync(PEOPLE_INDEX_FILE, "utf8"));
+				if (parsed && typeof parsed === "object") {
+					this.peopleIndex = {
+						people: parsed.people || {},
+						photos: parsed.photos || {}
+					};
+					this.peopleIndexMtimeMs = st.mtimeMs;
+				}
+			}
+		} catch (_) {}
+		return this.peopleIndex;
+	},
+
+	getPeopleInfoForPhoto(relPath) {
+		const idx = this.refreshPeopleIndexIfChanged();
+		const normalized = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+		const photo = idx.photos && idx.photos[normalized];
+		if (!photo || !Array.isArray(photo.faces) || photo.faces.length === 0) {
+			return { personIds: [], personNames: [] };
+		}
+		const idSet = new Set();
+		const nameSet = new Set();
+		for (const f of photo.faces) {
+			const pid = f && f.personId;
+			if (!pid) continue;
+			const p = idx.people && idx.people[pid];
+			if (!p) continue;
+			idSet.add(pid);
+			if (!p.hidden && p.name && p.name.trim()) {
+				nameSet.add(p.name.trim());
+			}
+		}
+		return {
+			personIds: Array.from(idSet),
+			personNames: Array.from(nameSet)
+		};
+	},
 
 	getLocalIp() {
 		const interfaces = os.networkInterfaces();
@@ -493,12 +545,18 @@ module.exports = NodeHelper.create({
 				displayState: this.displayState,
 				faceCacheCount: Object.keys(this.faceCache).length,
 				geocodeCacheCount: Object.keys(this.geocodeCache).length,
-				dateCacheCount: Object.keys(this.dateCache).length
+				dateCacheCount: Object.keys(this.dateCache).length,
+				peopleCount: Object.values(this.refreshPeopleIndexIfChanged().people || {}).filter((p) => !p.hidden).length,
+				namedPeopleCount: Object.values(this.peopleIndex.people || {}).filter((p) => !p.hidden && p.name && p.name.trim()).length
 			});
 		});
 
 		this.expressApp.post("/MMM-ImagesPhotos/api/refresh", (req, res) => {
 			const instances = Array.from(this.activeInstances);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
+			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+
 			instances.forEach((id) => {
 				this.sendSocketNotification("PHOTOS_UPDATED", { id });
 			});
@@ -517,6 +575,10 @@ module.exports = NodeHelper.create({
 			else if (action === "toggle-pause") this.pausedState = !this.pausedState;
 
 			const instances = Array.from(this.activeInstances);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
+			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+
 			instances.forEach((id) => {
 				this.sendSocketNotification("REMOTE_CONTROL", { id, action });
 			});
@@ -542,6 +604,10 @@ module.exports = NodeHelper.create({
 				isFavorite = true;
 			}
 			saveJsonCacheAtomic(FAVORITES_FILE, Array.from(this.favorites));
+
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
+			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("FAVORITE_UPDATED", { id, path: targetPath, isFavorite });
@@ -576,11 +642,14 @@ module.exports = NodeHelper.create({
 			if (typeof body.galleryMode === "boolean") {
 				next.galleryMode = body.galleryMode;
 			}
-			if (typeof body.filterMode === "string" && ["all", "favorites", "faces", "videos", "folder"].includes(body.filterMode)) {
+			if (typeof body.filterMode === "string" && ["all", "favorites", "faces", "videos", "folder", "person"].includes(body.filterMode)) {
 				next.filterMode = body.filterMode;
 			}
 			if (typeof body.filterFolder === "string") {
 				next.filterFolder = body.filterFolder;
+			}
+			if (typeof body.filterPerson === "string") {
+				next.filterPerson = body.filterPerson;
 			}
 			if (typeof body.updateIntervalMs === "number" && !Number.isNaN(body.updateIntervalMs)) {
 				next.updateIntervalMs = Math.max(3000, Math.min(120000, Math.round(body.updateIntervalMs)));
@@ -631,6 +700,10 @@ module.exports = NodeHelper.create({
 				photoEntry.isSameSeason = sm.isSameSeason;
 			}
 
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
+			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+
 			instances.forEach((id) => {
 				this.sendSocketNotification("SHOW_PHOTO_NOW", {
 					id,
@@ -667,6 +740,10 @@ module.exports = NodeHelper.create({
 					return res.status(500).json({ ok: false, error: err.message });
 				}
 			}
+
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
+			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("PHOTOS_UPDATED", { id });
@@ -795,6 +872,10 @@ module.exports = NodeHelper.create({
 			photoObject.face = await this.runFaceDetection(imagePath, id);
 		}
 
+		const pInfo = this.getPeopleInfoForPhoto(photo.path);
+		photoObject.personIds = pInfo.personIds;
+		photoObject.personNames = pInfo.personNames;
+
 		return photoObject;
 	},
 
@@ -873,6 +954,9 @@ module.exports = NodeHelper.create({
 				entry.isSameSeason = sm.isSameSeason;
 			}
 			entry.isFavorite = this.favorites.has(img);
+			const pInfo = this.getPeopleInfoForPhoto(img);
+			if (pInfo.personIds.length > 0) entry.personIds = pInfo.personIds;
+			if (pInfo.personNames.length > 0) entry.personNames = pInfo.personNames;
 			return entry;
 		});
 		if (dimUpdated) {

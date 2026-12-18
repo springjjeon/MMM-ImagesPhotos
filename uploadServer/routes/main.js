@@ -5,6 +5,7 @@ const heicConvert = require("heic-convert");
 const { getDirectories } = require("../lib/file-utils");
 const { cleanFileNames, notifyMagicMirrorRefresh } = require("../lib/process-utils");
 const videoQueue = require("../lib/video-queue");
+const peopleUtils = require("../lib/people-utils");
 const { render } = require("../lib/view-renderer");
 
 function escapeHtml(str) {
@@ -247,7 +248,11 @@ function createMainRouter(uploadDir, upload) {
 
 		setImmediate(() => {
 			cleanFileNames(() => {
-				notifyMagicMirrorRefresh();
+				notifyMagicMirrorRefresh(() => {
+					if (movedCount > 0) {
+						peopleUtils.triggerBackgroundScan({ mode: "incremental" });
+					}
+				});
 			});
 		});
 	});

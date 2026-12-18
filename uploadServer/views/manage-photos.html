@@ -539,6 +539,65 @@
         .fs-act-btn.gold { background: #f59f00; color: #111; }
         .fs-act-btn.green { background: #2b8a3e; }
 
+        /* Person Album Header Banner & Lightbox Face Chips */
+        .person-banner {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 14px 16px;
+            margin-bottom: 12px;
+            box-shadow: var(--shadow);
+        }
+        .person-banner-avatar {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid var(--primary);
+            flex-shrink: 0;
+            background: var(--surface-alt);
+        }
+        .person-banner-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+        }
+        .person-banner-body { min-width: 0; flex: 1; }
+        .person-banner-title { font-size: 18px; font-weight: 800; margin-bottom: 2px; }
+        .person-banner-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+        .person-banner-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+        .fs-faces-bar {
+            display: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 6px;
+            padding: 4px 12px 2px;
+            z-index: 1005;
+        }
+        .fs-face-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px 4px 4px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            background: rgba(255, 255, 255, 0.14);
+            color: #fff;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .fs-face-chip img {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+
         /* Toast */
         #cast-toast {
             position: fixed;
@@ -562,6 +621,8 @@
 <body class="{{isVirtualClass}}">
     <div class="main-container">
         {{virtualTabsHtml}}
+
+        {{personHeaderHtml}}
 
         <div class="page-header">
             <div class="header-top">
@@ -668,6 +729,7 @@
             <div id="fullscreen-content" onclick="event.stopPropagation()" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"></div>
             <button type="button" class="fs-nav-arrow fs-nav-next" onclick="event.stopPropagation(); stepFullscreen(1)">›</button>
         </div>
+        <div class="fs-faces-bar" id="fs-faces-bar" onclick="event.stopPropagation()"></div>
         <div class="fs-bottom-bar" onclick="event.stopPropagation()">
             <button type="button" class="fs-act-btn blue" onclick="castCurrentFullscreen(false)">📺 액자에 띄우기</button>
             <button type="button" class="fs-act-btn gold" onclick="castCurrentFullscreen(true)">📌 띄우고 고정</button>
@@ -973,6 +1035,130 @@
             const isFav = card.dataset.fav === '1';
             fsFav.textContent = isFav ? '★ 즐겨찾기' : '☆ 즐겨찾기';
             fsFav.classList.toggle('gold', isFav);
+
+            loadFullscreenFaceChips(card.dataset.rel);
+        }
+
+        async function loadFullscreenFaceChips(relPath) {
+            const bar = document.getElementById('fs-faces-bar');
+            if (!bar) return;
+            bar.innerHTML = '';
+            bar.style.display = 'none';
+            if (!relPath || /\.(mp4|mov|webm|ogg)$/i.test(relPath)) return;
+            try {
+                const res = await fetch(`/manage/api/people/photo?relPath=${encodeURIComponent(relPath)}`);
+                const data = await res.json();
+                if (!data.ok || !Array.isArray(data.faces) || data.faces.length === 0) return;
+                // Ensure we are still viewing the same card
+                const curCard = fsVisibleCards[fsIndex];
+                if (!curCard || curCard.dataset.rel !== relPath) return;
+
+                bar.innerHTML = data.faces.map((f) => {
+                    const imgTag = f.thumbUrl ? `<img src="${f.thumbUrl}" alt="">` : '👤';
+                    const safeFid = f.faceId.replace(/'/g, "\\'");
+                    const safeRel = relPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const safeName = (f.displayName || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    return `<button type="button" class="fs-face-chip" onclick="promptReassignFace('${safeRel}', '${safeFid}', '${(f.personId || '').replace(/'/g, "\\'")}')" title="클릭해서 인물 수정">${imgTag}<span>${safeName}</span></button>`;
+                }).join('');
+                bar.style.display = 'flex';
+            } catch (_) {}
+        }
+
+        async function promptReassignFace(relPath, faceId, currentPersonId) {
+            try {
+                const res = await fetch(`/manage/api/people/photo?relPath=${encodeURIComponent(relPath)}`);
+                const data = await res.json();
+                const allPeople = (data && data.allPeople) ? data.allPeople.slice(0, 25) : [];
+                const listText = allPeople.map((p, i) => `${i + 1}. ${p.displayName} (${p.photoCount}장)`).join('\n');
+                const ans = prompt(
+                    `이 얼굴의 인물을 변경할까요?\n번호를 입력하거나 새 인물 이름을 직접 입력하세요:\n\n${listText}\n\n(예: 1 또는 새이름)`,
+                    ''
+                );
+                if (ans === null || !ans.trim()) return;
+                const trimmed = ans.trim();
+                let payload = { relPath, faceId };
+                const num = parseInt(trimmed, 10);
+                if (/^\d+$/.test(trimmed) && num >= 1 && num <= allPeople.length) {
+                    payload.targetPersonId = allPeople[num - 1].id;
+                } else {
+                    const exact = allPeople.find((p) => p.displayName === trimmed || p.name === trimmed);
+                    if (exact) {
+                        payload.targetPersonId = exact.id;
+                    } else {
+                        payload.targetPersonId = '__new__';
+                        payload.newName = trimmed;
+                    }
+                }
+                const updRes = await fetch('/manage/api/people/reassign-face', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const updData = await updRes.json();
+                if (!updRes.ok || !updData.ok) throw new Error(updData.error || '변경 실패');
+                showToast(`✅ "${updData.person.displayName}"(으)로 변경했습니다.`);
+                loadFullscreenFaceChips(relPath);
+            } catch (err) {
+                showToast(`❌ 변경 실패: ${err.message}`);
+            }
+        }
+
+        async function playPersonOnFrame(personId) {
+            showToast('📺 액자에 이 인물 필터를 적용 중...');
+            try {
+                const res = await fetch('/manage/api/display-state', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filterMode: 'person', filterPerson: personId })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '실패');
+                showToast('✅ 액자에서 이 인물 사진만 재생합니다!');
+            } catch (err) {
+                showToast(`❌ 적용 실패: ${err.message}`);
+            }
+        }
+
+        async function renameCurrentPerson() {
+            const banner = document.getElementById('person-banner');
+            if (!banner) return;
+            const pid = banner.dataset.personId;
+            const curName = banner.dataset.personName || '';
+            const nextName = prompt('새 인물 이름을 입력하세요 (비우면 이름 해제):', curName);
+            if (nextName === null) return;
+            try {
+                const res = await fetch('/manage/api/people/rename', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ personId: pid, name: nextName.trim() })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '실패');
+                showToast(`✅ 이름이 "${data.person.displayName}"(으)로 변경되었습니다.`);
+                setTimeout(() => location.reload(), 500);
+            } catch (err) {
+                showToast(`❌ 실패: ${err.message}`);
+            }
+        }
+
+        async function toggleHideCurrentPerson() {
+            const banner = document.getElementById('person-banner');
+            if (!banner) return;
+            const pid = banner.dataset.personId;
+            const nextHidden = banner.dataset.personHidden !== '1';
+            try {
+                const res = await fetch('/manage/api/people/hide', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ personId: pid, hidden: nextHidden })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '실패');
+                showToast(nextHidden ? '🙈 인물을 숨겼습니다.' : '👁️ 인물 숨김을 해제했습니다.');
+                setTimeout(() => location.reload(), 500);
+            } catch (err) {
+                showToast(`❌ 실패: ${err.message}`);
+            }
         }
 
         function openFullscreenForCard(card) {

@@ -29,7 +29,7 @@ Module.register(ourModuleName, {
     enablePortraitCollage: true,
     collageProbability: 0.5,
     landscapeFaceCropProbability: 0.45,
-    stillProbability: 0.35,
+    stillProbability: 0.15,
     seasonalWeight: 3,
     imageEffects: [
       "ip-zoom", "ip-panright", "ip-panleft", "ip-panup", "ip-pandown",
@@ -67,6 +67,7 @@ Module.register(ourModuleName, {
   galleryMode: false,
   filterMode: "all",
   filterFolder: "",
+  filterPerson: "",
   timer: null,
   fadeTimers: [],
   fullscreen: false,
@@ -314,11 +315,15 @@ Module.register(ourModuleName, {
     }
     const prevMode = this.filterMode;
     const prevFolder = this.filterFolder;
+    const prevPerson = this.filterPerson;
     if (typeof state.filterMode === "string") {
       this.filterMode = state.filterMode;
     }
     if (typeof state.filterFolder === "string") {
       this.filterFolder = state.filterFolder;
+    }
+    if (typeof state.filterPerson === "string") {
+      this.filterPerson = state.filterPerson;
     }
     if (typeof state.motionStyle === "string" && ["cinematic", "calm", "still"].includes(state.motionStyle)) {
       this.motionStyle = state.motionStyle;
@@ -333,7 +338,7 @@ Module.register(ourModuleName, {
         this.waitForNextPhotoAndUpdate(state.updateIntervalMs);
       }
     }
-    if (prevMode !== this.filterMode || prevFolder !== this.filterFolder) {
+    if (prevMode !== this.filterMode || prevFolder !== this.filterFolder || prevPerson !== this.filterPerson) {
       this.photoDeck = [];
       this.nextPhoto = null;
       if (this.loaded && this.photos.length > 0) {
@@ -439,6 +444,9 @@ Module.register(ourModuleName, {
     } else if (this.filterMode === "folder" && this.filterFolder) {
       const prefix = this.filterFolder.split(String.fromCharCode(92)).join("/").replace(/\/+$/, "") + "/";
       const matched = base.filter((p) => p.path.split(String.fromCharCode(92)).join("/").startsWith(prefix));
+      if (matched.length > 0) return matched;
+    } else if (this.filterMode === "person" && this.filterPerson) {
+      const matched = base.filter((p) => Array.isArray(p.personIds) && p.personIds.includes(this.filterPerson));
       if (matched.length > 0) return matched;
     }
 
@@ -1065,7 +1073,7 @@ Module.register(ourModuleName, {
     const fadeMs = cfg.fadeDuration || defs.fadeDuration || 1500;
     const isCrossfade = this.fullscreen && cfg.transitionMode === "crossfade";
     const blackMs = isCrossfade ? 0 : (cfg.blackDuration || defs.blackDuration || 1000);
-    const totalSec = Math.max(16, (displayMs + fadeMs * 2) / 1000).toFixed(2) + "s";
+    const totalSec = Math.max(10, (displayMs + fadeMs * 2) / 1000).toFixed(2) + "s";
     const delaySec = (blackMs / 1000).toFixed(2) + "s";
     return { duration: totalSec, delay: delaySec };
   },
@@ -1099,25 +1107,25 @@ Module.register(ourModuleName, {
     }
 
     // Option 3 Smart Weights (cinematic default):
-    // Portrait/Face photos: Still 35% | Face Zoom 45% | Straight Pan 15% | Zoom+Pan 5% (No diagonal)
-    // Landscape/No-face photos: Still 25% | Zoom 30% | Straight Pan 30% | Diagonal Pan 15%
+    // Portrait/Face photos: Still 15% | Face Zoom 55% | Straight Pan 20% | Zoom+Pan 10% (No diagonal)
+    // Landscape/No-face photos: Still 10% | Zoom 35% | Straight Pan 35% | Diagonal Pan 20%
     const r = Math.random();
     const straightPans = ["ip-panleft", "ip-panright", "ip-panup", "ip-pandown"];
     const zoomPans = ["ip-zoom-panleft", "ip-zoom-panright", "ip-zoom-panup", "ip-zoom-pandown"];
     const diagPans = ["ip-pan-diag-tl-br", "ip-pan-diag-tr-bl", "ip-pan-diag-bl-tr", "ip-pan-diag-br-tl"];
 
     if (hasFace) {
-      if (r < 0.35) return mk("ip-still");
-      if (r < 0.80) {
+      if (r < 0.15) return mk("ip-still");
+      if (r < 0.70) {
         return mk(Math.random() < 0.6 ? "ip-face-zoom-in" : "ip-face-zoom-out", faceOrigin);
       }
-      if (r < 0.95) return mk(pick(straightPans));
+      if (r < 0.90) return mk(pick(straightPans));
       return mk(pick(zoomPans), faceOrigin);
     }
 
-    if (r < 0.25) return mk("ip-still");
-    if (r < 0.55) return mk(Math.random() < 0.6 ? "ip-zoom" : "ip-zoom-out");
-    if (r < 0.85) return mk(pick(straightPans));
+    if (r < 0.10) return mk("ip-still");
+    if (r < 0.45) return mk(Math.random() < 0.6 ? "ip-zoom" : "ip-zoom-out");
+    if (r < 0.80) return mk(pick(straightPans));
     return mk(pick(diagPans));
   },
 
@@ -1156,18 +1164,18 @@ Module.register(ourModuleName, {
     }
 
     // Balanced gallery collage (cinematic):
-    // Still+Still 35% | Focus+Still 35% | Opposing Zoom 20% | Shared Pan 10%
-    if (r < 0.35) {
+    // Still+Still 15% | Focus+Still 40% | Opposing Zoom 30% | Shared Pan 15%
+    if (r < 0.15) {
       return [mk("ip-still"), mk("ip-still")];
     }
 
-    if (r < 0.70) {
+    if (r < 0.55) {
       const focusA = mk(faceA ? "ip-face-zoom-in" : "ip-zoom", faceA);
       const focusB = mk(faceB ? "ip-face-zoom-in" : "ip-zoom", faceB);
       return Math.random() < 0.5 ? [focusA, mk("ip-still")] : [mk("ip-still"), focusB];
     }
 
-    if (r < 0.90) {
+    if (r < 0.85) {
       const inA = faceA ? "ip-face-zoom-in" : "ip-zoom";
       const outB = faceB ? "ip-face-zoom-out" : "ip-zoom-out";
       const inB = faceB ? "ip-face-zoom-in" : "ip-zoom";
@@ -1215,6 +1223,10 @@ Module.register(ourModuleName, {
     if (photoImage.location) {
       infoParts.push(`📍 ${photoImage.location}`);
     }
+    const namedPeople = Array.isArray(photoImage.personNames) ? photoImage.personNames.filter(Boolean) : [];
+    if (namedPeople.length > 0) {
+      infoParts.push(`👤 ${namedPeople.join(", ")}`);
+    }
     if (tags && tags.Model) {
       infoParts.push(`📷 ${tags.Model}`);
     }
@@ -1235,7 +1247,7 @@ Module.register(ourModuleName, {
     const effectLabel = photoImage.effect || "still";
     const faceCount = photoImage.face && typeof photoImage.face.count === "number" ? photoImage.face.count : 0;
     let effectString = `✨ ${effectLabel}`;
-    if (faceCount > 0) {
+    if (namedPeople.length === 0 && faceCount > 0) {
       effectString += ` (${faceCount}👤)`;
     }
     infoParts.push(effectString);
