@@ -273,7 +273,17 @@ function reassignFace(relPath, faceId, targetPersonId, newPersonName) {
 	}
 
 	let finalPid = null;
-	if (targetPersonId === "__new__") {
+	if (targetPersonId === "__remove__") {
+		face.personId = null;
+		face.manual = true;
+		recomputeCounts(idx);
+		savePeopleIndex(idx);
+		return {
+			faceId,
+			removed: true,
+			person: null
+		};
+	} else if (targetPersonId === "__new__") {
 		finalPid = nextPersonId(idx.people);
 		idx.people[finalPid] = {
 			id: finalPid,
@@ -298,7 +308,79 @@ function reassignFace(relPath, faceId, targetPersonId, newPersonName) {
 
 	return {
 		faceId,
+		removed: false,
 		person: formatPersonCard(idx.people[finalPid])
+	};
+}
+
+function batchReassignPersonPhotos(fromPersonId, relPaths, targetPersonId, newPersonName) {
+	if (!fromPersonId) throw new Error("원본 인물 ID가 필요합니다.");
+	const list = Array.isArray(relPaths) ? relPaths : [];
+	if (list.length === 0) throw new Error("선택된 사진이 없습니다.");
+
+	const idx = loadPeopleIndex();
+	let finalPid = null;
+
+	if (targetPersonId === "__remove__") {
+		finalPid = null;
+	} else if (targetPersonId === "__new__") {
+		finalPid = nextPersonId(idx.people);
+		// Pick first matching face as initial cover
+		let firstFaceId = "";
+		for (const rawRel of list) {
+			const norm = String(rawRel || "").replace(/\\/g, "/").replace(/^\/+/, "");
+			const photo = idx.photos && idx.photos[norm];
+			const match = photo && Array.isArray(photo.faces) ? photo.faces.find((f) => f.personId === fromPersonId) : null;
+			if (match) {
+				firstFaceId = match.faceId;
+				break;
+			}
+		}
+		idx.people[finalPid] = {
+			id: finalPid,
+			name: String(newPersonName || "").trim().slice(0, 30),
+			hidden: false,
+			coverFaceId: firstFaceId,
+			coverPinned: false,
+			photoCount: 0,
+			createdAt: Date.now()
+		};
+	} else if (targetPersonId && idx.people[targetPersonId]) {
+		if (targetPersonId === fromPersonId) {
+			throw new Error("같은 인물로는 이동할 수 없습니다.");
+		}
+		finalPid = targetPersonId;
+		idx.people[finalPid].hidden = false;
+	} else {
+		throw new Error("유효한 대상 인물이 아닙니다.");
+	}
+
+	let updatedFaces = 0;
+	let updatedPhotos = 0;
+	for (const rawRel of list) {
+		const norm = String(rawRel || "").replace(/\\/g, "/").replace(/^\/+/, "");
+		const photo = idx.photos && idx.photos[norm];
+		if (!photo || !Array.isArray(photo.faces)) continue;
+		let touched = false;
+		for (const face of photo.faces) {
+			if (face.personId === fromPersonId) {
+				face.personId = finalPid;
+				face.manual = true;
+				updatedFaces++;
+				touched = true;
+			}
+		}
+		if (touched) updatedPhotos++;
+	}
+
+	recomputeCounts(idx);
+	savePeopleIndex(idx);
+
+	return {
+		updatedFaces,
+		updatedPhotos,
+		removed: targetPersonId === "__remove__",
+		targetPerson: finalPid && idx.people[finalPid] ? formatPersonCard(idx.people[finalPid]) : null
 	};
 }
 
@@ -362,5 +444,6 @@ module.exports = {
 	setPersonHidden,
 	mergePeople,
 	reassignFace,
+	batchReassignPersonPhotos,
 	triggerBackgroundScan
 };

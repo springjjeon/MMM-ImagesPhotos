@@ -395,6 +395,7 @@ function createManagementRouter(uploadDir) {
 		const pageContent = render("manage-photos", {
 			displayName: escapeHtml(displayName),
 			folderName: escapeHtml(folderName),
+			currentPersonId: escapeHtml(personId),
 			totalCount: String(totalCount),
 			shownCount: String(mediaFiles.length),
 			isVirtualClass: isVirtual ? "is-virtual" : "",
@@ -675,6 +676,18 @@ function createManagementRouter(uploadDir) {
 		const { relPath, faceId, targetPersonId, newName } = req.body || {};
 		try {
 			const result = peopleUtils.reassignFace(relPath, faceId, targetPersonId, newName);
+			notifyMagicMirrorRefresh(() => {
+				res.json({ ok: true, ...result });
+			});
+		} catch (err) {
+			res.status(400).json({ ok: false, error: err.message });
+		}
+	});
+
+	router.post("/api/people/batch-reassign", (req, res) => {
+		const { fromPersonId, relPaths, targetPersonId, newName } = req.body || {};
+		try {
+			const result = peopleUtils.batchReassignPersonPhotos(fromPersonId, relPaths, targetPersonId, newName);
 			notifyMagicMirrorRefresh(() => {
 				res.json({ ok: true, ...result });
 			});

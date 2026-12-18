@@ -598,6 +598,139 @@
             object-fit: cover;
         }
 
+        /* Person Picker Modal (Visual Face Avatar Selector) */
+        .picker-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            z-index: 2500;
+            display: none;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        @media (min-width: 600px) {
+            .picker-backdrop { align-items: center; padding: 20px; }
+        }
+        .picker-sheet {
+            width: 100%;
+            max-width: 520px;
+            max-height: 82vh;
+            background: var(--surface);
+            color: var(--text);
+            border-radius: 20px 20px 0 0;
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.35);
+        }
+        @media (min-width: 600px) {
+            .picker-sheet { border-radius: 20px; }
+        }
+        .picker-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        .picker-face-preview {
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid var(--primary);
+            display: none;
+            flex-shrink: 0;
+        }
+        .picker-title-wrap { min-width: 0; flex: 1; }
+        .picker-title { font-size: 15.5px; font-weight: 800; }
+        .picker-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+        .picker-close {
+            width: 34px;
+            height: 34px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface-alt);
+            color: var(--text);
+            font-size: 20px;
+            cursor: pointer;
+            line-height: 1;
+        }
+        .picker-controls {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .picker-new-row {
+            display: flex;
+            gap: 6px;
+        }
+        .picker-grid {
+            padding: 12px 14px;
+            overflow-y: auto;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+            gap: 10px 8px;
+            flex: 1;
+        }
+        .picker-person-btn {
+            border: 1.5px solid var(--border);
+            background: var(--surface-alt);
+            color: var(--text);
+            border-radius: 12px;
+            padding: 8px 4px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            transition: border-color 0.15s, transform 0.1s;
+        }
+        .picker-person-btn:active { transform: scale(0.95); }
+        .picker-person-btn.is-current {
+            border-color: var(--primary);
+            background: rgba(76, 110, 245, 0.12);
+        }
+        .picker-person-btn img {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+        .picker-person-name {
+            font-size: 11.5px;
+            font-weight: 700;
+            max-width: 70px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .picker-person-cnt { font-size: 10.5px; color: var(--muted); }
+        .picker-footer {
+            padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .picker-remove-btn {
+            flex: 1;
+            padding: 11px 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(224, 49, 49, 0.35);
+            background: rgba(224, 49, 49, 0.12);
+            color: var(--danger);
+            font-size: 13px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
         /* Toast */
         #cast-toast {
             position: fixed;
@@ -706,6 +839,8 @@
             <span class="batch-count-label" id="batch-count-label">0개 선택됨</span>
             <div class="batch-bar-btns">
                 <button type="button" class="bb-btn" style="background:#495057;" onclick="selectAllVisible()">전체선택</button>
+                <button type="button" id="batch-move-person-btn" class="bb-btn" style="background:#7048e8;display:none;" onclick="openPersonPickerForBatch()">👤 인물 이동</button>
+                <button type="button" id="batch-remove-person-btn" class="bb-btn" style="background:#d9480f;display:none;" onclick="runBatchRemoveFromPerson()">🚫 인물 제외</button>
                 <button type="button" class="bb-btn" style="background:#f59f00;color:#111;" onclick="runBatchAction('favorite')">⭐ 즐겨찾기</button>
                 <button type="button" class="bb-btn" style="background:#f08c00;" onclick="runBatchAction('hide')">🙈 숨기기</button>
                 <button type="button" class="bb-btn" style="background:#2b8a3e;" onclick="runBatchAction('show')">👁️ 보이기</button>
@@ -739,10 +874,38 @@
         </div>
     </div>
 
+    <!-- Visual Person Picker Modal -->
+    <div id="person-picker-modal" class="picker-backdrop" onclick="if (event.target === this) closePersonPicker()">
+        <div class="picker-sheet" onclick="event.stopPropagation()">
+            <div class="picker-header">
+                <img id="picker-face-preview" class="picker-face-preview" src="" alt="">
+                <div class="picker-title-wrap">
+                    <div class="picker-title" id="picker-title">인물 선택</div>
+                    <div class="picker-sub" id="picker-sub">이동할 인물을 터치하세요</div>
+                </div>
+                <button type="button" class="picker-close" onclick="closePersonPicker()">&times;</button>
+            </div>
+            <div class="picker-controls">
+                <input type="search" id="picker-search" class="filter-input" placeholder="🔍 인물 이름 검색..." oninput="renderPersonPickerGrid()">
+                <div class="picker-new-row">
+                    <input type="text" id="picker-new-name" class="filter-input" placeholder="새 인물 이름으로 분리/등록 (예: 할머니)">
+                    <button type="button" class="batch-btn info-btn" style="white-space:nowrap;" onclick="submitPickerNewPerson()">➕ 새로 등록</button>
+                </div>
+            </div>
+            <div id="picker-grid" class="picker-grid"></div>
+            <div class="picker-footer">
+                <button type="button" class="picker-remove-btn" onclick="submitPickerSelection('__remove__')">🚫 인물 분류에서 제외 (미분류)</button>
+            </div>
+        </div>
+    </div>
+
     <div id="cast-toast"></div>
 
     <script>
         const CURRENT_FOLDER = "{{folderName}}";
+        const CURRENT_PERSON_ID = "{{currentPersonId}}";
+        let pickerContext = null;
+        let pickerPeopleCache = [];
         let activeQuickFilter = 'all';
         let selectMode = false;
         let selectedSet = new Set();
@@ -750,13 +913,19 @@
         let fsIndex = -1;
         let toastTimer = null;
 
-        // Apply saved theme
+        // Apply saved theme & show person batch buttons if inside a person album
         (function initTheme() {
             const saved = localStorage.getItem('mmip_theme');
             if (saved === 'dark' || saved === 'light') {
                 document.documentElement.setAttribute('data-theme', saved);
             } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
                 document.documentElement.setAttribute('data-theme', 'dark');
+            }
+            if (CURRENT_PERSON_ID) {
+                const mv = document.getElementById('batch-move-person-btn');
+                const rm = document.getElementById('batch-remove-person-btn');
+                if (mv) mv.style.display = 'inline-block';
+                if (rm) rm.style.display = 'inline-block';
             }
         })();
 
@@ -1057,50 +1226,190 @@
                     const imgTag = f.thumbUrl ? `<img src="${f.thumbUrl}" alt="">` : '👤';
                     const safeFid = f.faceId.replace(/'/g, "\\'");
                     const safeRel = relPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const safeThumb = (f.thumbUrl || '').replace(/'/g, "\\'");
                     const safeName = (f.displayName || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    return `<button type="button" class="fs-face-chip" onclick="promptReassignFace('${safeRel}', '${safeFid}', '${(f.personId || '').replace(/'/g, "\\'")}')" title="클릭해서 인물 수정">${imgTag}<span>${safeName}</span></button>`;
+                    return `<button type="button" class="fs-face-chip" onclick="openPersonPickerForFace('${safeRel}', '${safeFid}', '${(f.personId || '').replace(/'/g, "\\'")}', '${safeThumb}')" title="클릭해서 인물 수정">${imgTag}<span>${safeName}</span></button>`;
                 }).join('');
                 bar.style.display = 'flex';
             } catch (_) {}
         }
 
-        async function promptReassignFace(relPath, faceId, currentPersonId) {
+        async function fetchAllPeopleForPicker() {
+            const res = await fetch('/manage/api/people');
+            const data = await res.json();
+            if (!data.ok) throw new Error('인물 목록 조회 실패');
+            pickerPeopleCache = (data.people || []).concat((data.singletons || []).slice(0, 40));
+            return pickerPeopleCache;
+        }
+
+        async function openPersonPickerForFace(relPath, faceId, currentPersonId, thumbUrl) {
+            pickerContext = { mode: 'single', relPath, faceId, currentPersonId };
+            const img = document.getElementById('picker-face-preview');
+            if (thumbUrl) {
+                img.src = thumbUrl;
+                img.style.display = 'block';
+            } else {
+                img.style.display = 'none';
+            }
+            document.getElementById('picker-title').textContent = '이 얼굴은 누구인가요?';
+            document.getElementById('picker-sub').textContent = '올바른 인물을 선택하거나 아래에서 제외할 수 있습니다';
+            document.getElementById('picker-search').value = '';
+            document.getElementById('picker-new-name').value = '';
+            document.getElementById('person-picker-modal').style.display = 'flex';
+            document.getElementById('picker-grid').innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:16px;">불러오는 중...</div>';
             try {
-                const res = await fetch(`/manage/api/people/photo?relPath=${encodeURIComponent(relPath)}`);
-                const data = await res.json();
-                const allPeople = (data && data.allPeople) ? data.allPeople.slice(0, 25) : [];
-                const listText = allPeople.map((p, i) => `${i + 1}. ${p.displayName} (${p.photoCount}장)`).join('\n');
-                const ans = prompt(
-                    `이 얼굴의 인물을 변경할까요?\n번호를 입력하거나 새 인물 이름을 직접 입력하세요:\n\n${listText}\n\n(예: 1 또는 새이름)`,
-                    ''
-                );
-                if (ans === null || !ans.trim()) return;
-                const trimmed = ans.trim();
-                let payload = { relPath, faceId };
-                const num = parseInt(trimmed, 10);
-                if (/^\d+$/.test(trimmed) && num >= 1 && num <= allPeople.length) {
-                    payload.targetPersonId = allPeople[num - 1].id;
-                } else {
-                    const exact = allPeople.find((p) => p.displayName === trimmed || p.name === trimmed);
-                    if (exact) {
-                        payload.targetPersonId = exact.id;
+                await fetchAllPeopleForPicker();
+                renderPersonPickerGrid();
+            } catch (err) {
+                showToast(`❌ ${err.message}`);
+                closePersonPicker();
+            }
+        }
+
+        async function openPersonPickerForBatch() {
+            const relPaths = Array.from(selectedSet);
+            if (!CURRENT_PERSON_ID || relPaths.length === 0) {
+                showToast('이동할 사진을 먼저 선택해 주세요.');
+                return;
+            }
+            pickerContext = { mode: 'batch', fromPersonId: CURRENT_PERSON_ID, relPaths, currentPersonId: CURRENT_PERSON_ID };
+            document.getElementById('picker-face-preview').style.display = 'none';
+            document.getElementById('picker-title').textContent = `선택한 ${relPaths.length}장 다른 인물로 이동`;
+            document.getElementById('picker-sub').textContent = '잘못 분류된 얼굴을 옮길 대상 인물을 터치하세요';
+            document.getElementById('picker-search').value = '';
+            document.getElementById('picker-new-name').value = '';
+            document.getElementById('person-picker-modal').style.display = 'flex';
+            document.getElementById('picker-grid').innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:16px;">불러오는 중...</div>';
+            try {
+                await fetchAllPeopleForPicker();
+                renderPersonPickerGrid();
+            } catch (err) {
+                showToast(`❌ ${err.message}`);
+                closePersonPicker();
+            }
+        }
+
+        function renderPersonPickerGrid() {
+            const grid = document.getElementById('picker-grid');
+            if (!grid) return;
+            const q = (document.getElementById('picker-search').value || '').trim().toLowerCase();
+            const curId = pickerContext ? pickerContext.currentPersonId : '';
+            const filtered = pickerPeopleCache.filter((p) => {
+                if (!q) return true;
+                return (p.displayName || '').toLowerCase().includes(q) || (p.name || '').toLowerCase().includes(q);
+            });
+            if (filtered.length === 0) {
+                grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:16px;">일치하는 인물이 없습니다. 위에서 새 이름으로 등록해 보세요.</div>';
+                return;
+            }
+            grid.innerHTML = filtered.map((p) => {
+                const isCur = p.id === curId;
+                const avatar = p.coverThumbUrl
+                    ? `<img src="${p.coverThumbUrl}" alt="" loading="lazy">`
+                    : `<div style="width:52px;height:52px;border-radius:50%;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:22px;">👤</div>`;
+                const safeName = (p.displayName || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                return `
+                    <button type="button" class="picker-person-btn ${isCur ? 'is-current' : ''}" onclick="submitPickerSelection('${p.id}')">
+                        ${avatar}
+                        <span class="picker-person-name">${safeName}</span>
+                        <span class="picker-person-cnt">${p.photoCount}장</span>
+                    </button>`;
+            }).join('');
+        }
+
+        function closePersonPicker() {
+            document.getElementById('person-picker-modal').style.display = 'none';
+            pickerContext = null;
+        }
+
+        function submitPickerNewPerson() {
+            const nameInput = document.getElementById('picker-new-name');
+            const newName = (nameInput.value || '').trim();
+            if (!newName) {
+                showToast('새 인물 이름을 입력해 주세요.');
+                nameInput.focus();
+                return;
+            }
+            submitPickerSelection('__new__', newName);
+        }
+
+        async function submitPickerSelection(targetPersonId, newName, skipConfirm) {
+            if (!pickerContext) return;
+            const ctx = pickerContext;
+            if (ctx.mode === 'batch' && targetPersonId === ctx.fromPersonId) {
+                showToast('이미 현재 인물에 속한 사진입니다.');
+                return;
+            }
+            if (!skipConfirm && targetPersonId === '__remove__' && ctx.mode === 'batch') {
+                if (!confirm(`선택한 ${ctx.relPaths.length}장을 이 인물 앨범에서 제외할까요? (원본 사진 파일은 삭제되지 않습니다)`)) return;
+            }
+            closePersonPicker();
+            showToast('⏳ 인물 분류 수정 중...');
+
+            try {
+                if (ctx.mode === 'single') {
+                    const res = await fetch('/manage/api/people/reassign-face', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ relPath: ctx.relPath, faceId: ctx.faceId, targetPersonId, newName })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) throw new Error(data.error || '변경 실패');
+                    if (data.removed) {
+                        showToast('🚫 이 얼굴을 인물 분류에서 제외했습니다.');
                     } else {
-                        payload.targetPersonId = '__new__';
-                        payload.newName = trimmed;
+                        showToast(`✅ "${data.person.displayName}"(으)로 변경했습니다.`);
+                    }
+                    loadFullscreenFaceChips(ctx.relPath);
+                    // If currently inside the old person's album and we moved/removed it, remove card smoothly
+                    if (CURRENT_PERSON_ID && ctx.currentPersonId === CURRENT_PERSON_ID && targetPersonId !== CURRENT_PERSON_ID) {
+                        const card = getAllCards().find((c) => c.dataset.rel === ctx.relPath);
+                        if (card) {
+                            card.remove();
+                            applyClientFilter();
+                        }
+                    }
+                } else if (ctx.mode === 'batch') {
+                    const res = await fetch('/manage/api/people/batch-reassign', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            fromPersonId: ctx.fromPersonId,
+                            relPaths: ctx.relPaths,
+                            targetPersonId,
+                            newName
+                        })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) throw new Error(data.error || '일괄 변경 실패');
+                    const movedSet = new Set(ctx.relPaths);
+                    getAllCards().forEach((c) => {
+                        if (movedSet.has(c.dataset.rel)) c.remove();
+                    });
+                    toggleSelectMode(false);
+                    applyClientFilter();
+                    if (data.removed) {
+                        showToast(`🚫 ${data.updatedPhotos}장을 이 인물에서 제외했습니다.`);
+                    } else {
+                        showToast(`✅ ${data.updatedPhotos}장을 "${data.targetPerson ? data.targetPerson.displayName : '새 인물'}"(으)로 이동했습니다!`);
                     }
                 }
-                const updRes = await fetch('/manage/api/people/reassign-face', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                const updData = await updRes.json();
-                if (!updRes.ok || !updData.ok) throw new Error(updData.error || '변경 실패');
-                showToast(`✅ "${updData.person.displayName}"(으)로 변경했습니다.`);
-                loadFullscreenFaceChips(relPath);
             } catch (err) {
-                showToast(`❌ 변경 실패: ${err.message}`);
+                showToast(`❌ 실패: ${err.message}`);
             }
+        }
+
+        async function runBatchRemoveFromPerson() {
+            const relPaths = Array.from(selectedSet);
+            if (!CURRENT_PERSON_ID || relPaths.length === 0) {
+                showToast('제외할 사진을 먼저 선택해 주세요.');
+                return;
+            }
+            if (!confirm(`선택한 ${relPaths.length}장을 이 인물 앨범에서 제외할까요?\n(원본 사진 파일은 삭제되지 않으며, 이후 자동 스캔에서도 다시 묶이지 않습니다.)`)) {
+                return;
+            }
+            pickerContext = { mode: 'batch', fromPersonId: CURRENT_PERSON_ID, relPaths, currentPersonId: CURRENT_PERSON_ID };
+            await submitPickerSelection('__remove__', '', true);
         }
 
         async function playPersonOnFrame(personId) {
@@ -1251,6 +1560,10 @@
         }
 
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.getElementById('person-picker-modal').style.display === 'flex') {
+                closePersonPicker();
+                return;
+            }
             const overlay = document.getElementById('fullscreen-overlay');
             if (overlay.style.display === 'none') return;
             if (e.key === 'Escape') closeFullscreen();
