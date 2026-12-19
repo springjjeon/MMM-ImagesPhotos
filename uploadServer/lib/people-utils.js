@@ -368,6 +368,7 @@ function batchReassignPersonPhotos(fromPersonId, relPaths, targetPersonId, newPe
 			if (face.personId === fromPersonId) {
 				face.personId = finalPid;
 				face.manual = true;
+				if (finalPid) face.verified = true;
 				updatedFaces++;
 				touched = true;
 			}

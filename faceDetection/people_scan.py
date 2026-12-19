@@ -414,6 +414,86 @@ def match_existing_person(vec, centroids, exemplars, centroid_thresh=0.42, top3_
     return best_pid
 
 
+def reverify_auto_classified_faces(index_data, emb_map):
+    """
+    Re-check AI auto-classified faces (manual=False, verified=False) inside named people
+    against the latest centroids & diverse exemplars of all named people:
+      1) If another named person matches strongly (>= 0.48) and beats current person by >= 0.08,
+         automatically move the face to that better-matching named person.
+      2) If the face has very low similarity to its current person (self_score < 0.34 and top1 < 0.38),
+         release it back to unassigned so it can be re-clustered cleanly.
+    Never modifies any face with manual=True or verified=True.
+    """
+    centroids, exemplars = build_person_centroids(index_data, emb_map)
+    named_pids = [
+        pid for pid, pinfo in index_data["people"].items()
+        if not pinfo.get("hidden") and pinfo.get("name") and str(pinfo.get("name")).strip()
+        and pid in centroids
+    ]
+    if not named_pids:
+        return {"moved": 0, "ejected": 0}
+
+    named_set = set(named_pids)
+    moved = 0
+    ejected = 0
+
+    for photo in index_data["photos"].values():
+        for face in photo.get("faces", []):
+            if face.get("manual") or face.get("verified"):
+                continue
+            pid = face.get("personId")
+            if pid not in named_set:
+                continue
+            fid = face.get("faceId")
+            vec = emb_map.get(fid)
+            if vec is None:
+                continue
+
+            # Self score (excluding exact self-match from exemplars)
+            csim = float(np.dot(vec, centroids[pid]))
+            sex = exemplars.get(pid)
+            if sex is not None and len(sex) > 0:
+                sims = sex @ vec
+                non_self = sims[sims < 0.995]
+                if len(non_self) > 0:
+                    k = min(3, len(non_self))
+                    top3 = float(np.mean(np.partition(non_self, -k)[-k:]))
+                    top1 = float(np.max(non_self))
+                else:
+                    top3, top1 = csim, csim
+            else:
+                top3, top1 = csim, csim
+            self_score = 0.55 * csim + 0.45 * top3
+
+            # Best other named person
+            best_other_pid = None
+            best_other_score = -1.0
+            for opid in named_pids:
+                if opid == pid:
+                    continue
+                oc = float(np.dot(vec, centroids[opid]))
+                oex = exemplars.get(opid)
+                if oex is not None and len(oex) > 0:
+                    osims = oex @ vec
+                    ok = min(3, len(osims))
+                    otop3 = float(np.mean(np.partition(osims, -ok)[-ok:]))
+                else:
+                    otop3 = oc
+                oscore = 0.55 * oc + 0.45 * otop3
+                if oscore > best_other_score:
+                    best_other_score = oscore
+                    best_other_pid = opid
+
+            if best_other_pid is not None and best_other_score >= 0.48 and best_other_score >= self_score + 0.08:
+                face["personId"] = best_other_pid
+                moved += 1
+            elif self_score < 0.34 and top1 < 0.38:
+                face["personId"] = None
+                ejected += 1
+
+    return {"moved": moved, "ejected": ejected}
+
+
 def reset_unnamed_faces_for_reclassification(index_data):
     """
     Preserve all named people, hidden people, and manually assigned/excluded faces;
@@ -684,7 +764,8 @@ def cmd_scan(full=False, threshold=0.45):
             if idx % 10 == 0 or idx == total:
                 write_progress(True, idx, total, faces_found, started_at, f"사진 분석 중 ({idx}/{total})")
 
-    write_progress(True, total, total, faces_found, started_at, "이름 미지정 얼굴 재판정 및 군집화 중...")
+    write_progress(True, total, total, faces_found, started_at, "자동 분류 얼굴 재점검 및 미지정 인물 재분류 중...")
+    reverify_stats = reverify_auto_classified_faces(index_data, emb_map)
     reclassified_pool = reset_unnamed_faces_for_reclassification(index_data)
     cluster_unassigned_faces(index_data, emb_map, threshold=threshold)
     rebuild_person_stats_and_cleanup(index_data, emb_map)
@@ -708,6 +789,8 @@ def cmd_scan(full=False, threshold=0.45):
     summary = {
         "ok": True,
         "scannedNew": total,
+        "autoReverifiedMoved": reverify_stats["moved"],
+        "autoReverifiedEjected": reverify_stats["ejected"],
         "reclassifiedUnnamedFaces": reclassified_pool,
         "totalPhotos": len(index_data["photos"]),
         "totalFaces": total_faces,
@@ -767,7 +850,8 @@ def cmd_recluster(threshold=0.45):
     index_data = load_index()
     emb_map = load_embeddings()
 
-    # Keep named, hidden, and manually assigned/excluded faces; reclassify all unnamed faces
+    # Re-verify auto-classified faces inside named people, then reclassify all unnamed faces
+    reverify_stats = reverify_auto_classified_faces(index_data, emb_map)
     released = reset_unnamed_faces_for_reclassification(index_data)
     cluster_unassigned_faces(index_data, emb_map, threshold=threshold)
     rebuild_person_stats_and_cleanup(index_data, emb_map)
@@ -779,6 +863,8 @@ def cmd_recluster(threshold=0.45):
 
     print(json.dumps({
         "ok": True,
+        "autoReverifiedMoved": reverify_stats["moved"],
+        "autoReverifiedEjected": reverify_stats["ejected"],
         "releasedUnnamedFaces": released,
         "peopleCount": len(index_data["people"]),
         "multiPhotoPeople": sum(1 for p in index_data["people"].values() if p.get("photoCount", 0) >= 2),
