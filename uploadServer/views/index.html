@@ -791,6 +791,100 @@
             user-select: none;
         }
 
+        /* Mobile Digital Frame Live Viewer Modal (MagicMirror :8080 scaled 9:16 iframe) */
+        .fv-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 900;
+            background: #000;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .fv-top-bar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 910;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: calc(10px + env(safe-area-inset-top)) 12px 14px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.35) 75%, transparent 100%);
+            transition: opacity 0.25s ease;
+        }
+        .fv-modal.fv-hud-hidden .fv-top-bar {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .fv-title {
+            color: #fff;
+            font-size: 13.5px;
+            font-weight: 800;
+        }
+        .fv-btns {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .fv-btn {
+            padding: 7px 11px;
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.24);
+            background: rgba(255,255,255,0.16);
+            color: #fff;
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .fv-btn.close { background: rgba(224,49,49,0.75); border-color: transparent; }
+        .fv-stage {
+            position: relative;
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            background: #000;
+        }
+        .fv-scale-shell {
+            position: relative;
+            width: 1080px;
+            height: 1920px;
+            transform-origin: center center;
+            flex-shrink: 0;
+            background: #000;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+        }
+        .fv-scale-shell iframe {
+            width: 1080px;
+            height: 1920px;
+            border: none;
+            display: block;
+            background: #000;
+        }
+        .fv-tap-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 905;
+            background: transparent;
+        }
+        .fv-offline-box {
+            display: none;
+            text-align: center;
+            color: #fff;
+            padding: 28px 20px;
+            max-width: 340px;
+            z-index: 908;
+        }
+        .fv-offline-box h4 { margin: 0 0 8px; font-size: 17px; }
+        .fv-offline-box p { margin: 0 0 16px; font-size: 13.5px; color: #adb5bd; line-height: 1.5; }
+
         /* Toast */
         #app-toast {
             position: fixed;
@@ -816,6 +910,7 @@
         <div class="app-header-inner">
             <div class="app-title">🖼️ 가족 액자</div>
             <div class="header-right">
+                <button type="button" class="icon-toggle-btn" onclick="openFrameViewer()" title="모바일에서 전자액자 보기" style="width:auto;padding:0 10px;font-size:12.5px;font-weight:800;gap:4px;">🖼️ 액자</button>
                 <span id="header-status-pill" class="live-pill">연결 중...</span>
                 <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" onclick="toggleTheme()" title="다크모드 전환">🌙</button>
             </div>
@@ -841,6 +936,7 @@
                     <button type="button" class="remote-btn purple" id="gallery-btn" onclick="toggleGalleryMode()">🖼️ 갤러리 모드</button>
                     <button type="button" class="remote-btn success" onclick="sendRemote('screen-on')">📺 화면 켜기</button>
                     <button type="button" class="remote-btn dark" onclick="sendRemote('screen-off')">🌙 화면 끄기</button>
+                    <button type="button" class="remote-btn" style="background:#0ca678;grid-column:span 2;" onclick="openFrameViewer()">🖼️ 모바일에서 전자액자 보기 (60fps)</button>
                 </div>
 
                 <!-- 재생 필터 -->
@@ -1033,6 +1129,30 @@
         </section>
     </main>
 
+    <!-- Mobile Digital Frame Viewer Modal (MagicMirror :8080) -->
+    <div id="frame-viewer-modal" class="fv-modal">
+        <div class="fv-top-bar" onclick="event.stopPropagation()">
+            <div class="fv-title">🖼️ 모바일 전자액자</div>
+            <div class="fv-btns">
+                <button type="button" class="fv-btn" onclick="toggleFrameViewerFullscreen()">⛶ 전체화면</button>
+                <a id="fv-newtab-link" class="fv-btn" href="#" target="_blank" rel="noopener">↗️ 새 탭</a>
+                <button type="button" class="fv-btn close" onclick="closeFrameViewer()">✕ 닫기</button>
+            </div>
+        </div>
+        <div class="fv-stage" id="fv-stage">
+            <div class="fv-offline-box" id="fv-offline-box">
+                <div style="font-size:44px;margin-bottom:10px;">🌙</div>
+                <h4>현재 액자 서버가 절전 중입니다</h4>
+                <p>MagicMirror가 꺼져 있어 화면을 불러올 수 없습니다.<br>아래 버튼을 눌러 액자를 켠 뒤 바로 보실 수 있습니다.</p>
+                <button type="button" class="remote-btn success" style="width:100%;" onclick="wakeAndOpenFrameViewer()">📺 액자 켜고 바로 보기</button>
+            </div>
+            <div class="fv-scale-shell" id="fv-scale-shell">
+                <iframe id="fv-iframe" title="MagicMirror 전자액자" allow="autoplay; fullscreen"></iframe>
+                <div class="fv-tap-overlay" onclick="toggleFrameViewerHud()" title="터치해서 상단 바 숨김/보임"></div>
+            </div>
+        </div>
+    </div>
+
     <div id="app-toast"></div>
 
     <nav class="bottom-nav" aria-label="메인 탭">
@@ -1051,6 +1171,7 @@
         let peopleMergeMode = false;
         let peopleMergeSelection = [];
         let peoplePollTimer = null;
+        let lastMmRunning = false;
         let selectedUploadFiles = [];
         let toastTimer = null;
 
@@ -1341,6 +1462,7 @@
                     headerPill.textContent = isOn ? '● 화면 켜짐' : (data.screenStatus === 'off' ? '● 화면 꺼짐' : (data.mmRunning ? '● 실행 중' : '● 중지됨'));
                 }
 
+                lastMmRunning = Boolean(data.mmRunning);
                 const mmText = data.mmRunning ? '<span class="badge-on">실행 중</span>' : '<span class="badge-off">중지됨</span>';
                 const scrText = data.screenStatus === 'on' ? '켜짐' : (data.screenStatus === 'off' ? '꺼짐' : '확인불가');
                 document.getElementById('st-mm').innerHTML = `${mmText} · ${scrText}`;
@@ -1885,6 +2007,104 @@
                 console.error('People load failed:', err);
             }
         }
+
+        // --- Mobile Digital Frame Viewer (MagicMirror :8080 9:16 Auto-Scaled Iframe) ---
+        function getFrameViewerUrl() {
+            const host = window.location.hostname || '192.168.0.9';
+            return `http://${host}:8080/?viewer=mobile`;
+        }
+
+        function resizeFrameViewer() {
+            const modal = document.getElementById('frame-viewer-modal');
+            const shell = document.getElementById('fv-scale-shell');
+            if (!modal || !shell || modal.style.display !== 'flex') return;
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const scale = Math.min(vw / 1080, vh / 1920);
+            shell.style.transform = `scale(${scale.toFixed(4)})`;
+        }
+
+        async function openFrameViewer() {
+            const modal = document.getElementById('frame-viewer-modal');
+            const shell = document.getElementById('fv-scale-shell');
+            const offlineBox = document.getElementById('fv-offline-box');
+            const iframe = document.getElementById('fv-iframe');
+            const newTab = document.getElementById('fv-newtab-link');
+            const url = getFrameViewerUrl();
+
+            if (newTab) newTab.href = url;
+            modal.classList.remove('fv-hud-hidden');
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+
+            // Refresh live mmRunning state so we never show a broken iframe when sleeping
+            try {
+                const res = await fetch('/manage/api/system-status');
+                const st = await res.json();
+                if (st && st.ok) lastMmRunning = Boolean(st.mmRunning);
+            } catch (_) {}
+
+            if (!lastMmRunning) {
+                shell.style.display = 'none';
+                offlineBox.style.display = 'block';
+                iframe.src = 'about:blank';
+                return;
+            }
+
+            offlineBox.style.display = 'none';
+            shell.style.display = 'block';
+            resizeFrameViewer();
+            iframe.src = url;
+        }
+
+        async function wakeAndOpenFrameViewer() {
+            showToast('📺 액자 서버를 켜는 중입니다 (약 5초 소요)...');
+            try {
+                const res = await fetch('/manage/api/remote', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'screen-on' })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '켜기 실패');
+                setTimeout(() => {
+                    loadSystemStatus();
+                    openFrameViewer();
+                }, 5000);
+            } catch (err) {
+                showToast(`❌ 실패: ${err.message}`);
+            }
+        }
+
+        function closeFrameViewer() {
+            const modal = document.getElementById('frame-viewer-modal');
+            const iframe = document.getElementById('fv-iframe');
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+            if (iframe) iframe.src = 'about:blank';
+            if (modal) modal.style.display = 'none';
+            document.body.style.overflow = '';
+        }
+
+        function toggleFrameViewerHud() {
+            const modal = document.getElementById('frame-viewer-modal');
+            if (modal) modal.classList.toggle('fv-hud-hidden');
+        }
+
+        function toggleFrameViewerFullscreen() {
+            const modal = document.getElementById('frame-viewer-modal');
+            if (!modal) return;
+            if (!document.fullscreenElement) {
+                if (modal.requestFullscreen) modal.requestFullscreen().catch(() => {});
+                else if (modal.webkitRequestFullscreen) modal.webkitRequestFullscreen();
+            } else if (document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        window.addEventListener('resize', resizeFrameViewer);
+        window.addEventListener('orientationchange', () => setTimeout(resizeFrameViewer, 150));
 
         // --- Restart MagicMirror ---
         const restartBtn = document.getElementById('restart-mm-btn');

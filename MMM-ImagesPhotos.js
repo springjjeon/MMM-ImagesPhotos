@@ -92,6 +92,11 @@ Module.register(ourModuleName, {
     this.photoDeck = [];
     this.photoHistory = [];
     this.goingBack = false;
+    try {
+      this.isMobileViewer = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("viewer") === "mobile";
+    } catch (_) {
+      this.isMobileViewer = false;
+    }
     this.config.id = this.identifier;
     this.sendSocketNotification("CONFIG", this.config);
     try { Log.info(`${this.name}: start()`); } catch (e) {}
@@ -359,6 +364,7 @@ Module.register(ourModuleName, {
   },
 
   applyDimOverlay(brightnessPercent) {
+    if (this.isMobileViewer) return;
     if (typeof document === "undefined" || !document.body) return;
     const pct = Math.max(15, Math.min(100, Number(brightnessPercent) || 100));
     let overlay = document.getElementById("mmip-dim-overlay");
@@ -395,7 +401,7 @@ Module.register(ourModuleName, {
   },
 
   reportCurrentPhoto() {
-    if (!this.currentPhoto) return;
+    if (!this.currentPhoto || this.isMobileViewer) return;
     this.sendSocketNotification("CURRENT_PHOTO", {
       id: this.identifier,
       path: this.currentPhoto.path,
@@ -791,7 +797,7 @@ Module.register(ourModuleName, {
   },
 
   ensureQrCodeOverlay() {
-    if (!this.overlayRoot || this.qrRendered) return;
+    if (this.isMobileViewer || !this.overlayRoot || this.qrRendered) return;
     const qrNode = this.createQrCodeNode();
     if (qrNode) {
       this.overlayRoot.appendChild(qrNode);
