@@ -75,6 +75,7 @@ function formatPersonCard(person) {
 		id: person.id,
 		name: (person.name || "").trim(),
 		displayName: formatDisplayName(person),
+		birthDate: (person.birthDate || "").trim(),
 		hidden: Boolean(person.hidden),
 		photoCount: Number(person.photoCount || 0),
 		coverFaceId,
@@ -194,6 +195,19 @@ function renamePerson(personId, rawName) {
 	return formatPersonCard(person);
 }
 
+function setPersonBirthDate(personId, rawDate) {
+	const idx = loadPeopleIndex();
+	const person = idx.people && idx.people[personId];
+	if (!person) return null;
+	const clean = String(rawDate || "").trim();
+	if (clean !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(clean) && !/^\d{2}-\d{2}$/.test(clean)) {
+		throw new Error("생일은 YYYY-MM-DD 또는 MM-DD 형식으로 입력해 주세요.");
+	}
+	person.birthDate = clean;
+	savePeopleIndex(idx);
+	return formatPersonCard(person);
+}
+
 function setPersonHidden(personId, hidden) {
 	const idx = loadPeopleIndex();
 	const person = idx.people && idx.people[personId];
@@ -215,13 +229,21 @@ function mergePeople(targetId, sourceIds, overrideName) {
 	}
 	const sourceSet = new Set(validSources);
 
-	// Adopt a name if target was unnamed and one of the sources had a name
+	// Adopt a name / birthDate if target lacked them
 	if (typeof overrideName === "string" && overrideName.trim()) {
 		idx.people[targetId].name = overrideName.trim().slice(0, 30);
 	} else if (!idx.people[targetId].name) {
 		for (const sid of validSources) {
 			if (idx.people[sid] && idx.people[sid].name) {
 				idx.people[targetId].name = idx.people[sid].name;
+				break;
+			}
+		}
+	}
+	if (!idx.people[targetId].birthDate) {
+		for (const sid of validSources) {
+			if (idx.people[sid] && idx.people[sid].birthDate) {
+				idx.people[targetId].birthDate = idx.people[sid].birthDate;
 				break;
 			}
 		}
@@ -493,6 +515,7 @@ module.exports = {
 	getPhotoRelPathsForPerson,
 	getPhotoPeople,
 	renamePerson,
+	setPersonBirthDate,
 	setPersonHidden,
 	mergePeople,
 	reassignFace,

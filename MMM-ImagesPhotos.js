@@ -28,6 +28,7 @@ Module.register(ourModuleName, {
     transitionMode: "black", // "black" | "crossfade"
     enablePortraitCollage: true,
     collageProbability: 0.5,
+    timeCapsuleProbability: 0.35,
     landscapeFaceCropProbability: 0.45,
     stillProbability: 0.15,
     seasonalWeight: 3,
@@ -274,6 +275,15 @@ Module.register(ourModuleName, {
     const container = document.createElement("div");
     container.className = "mmip-spotlight-row";
 
+    if (Array.isArray(photoImage.birthdaySpotlights) && photoImage.birthdaySpotlights.length > 0) {
+      photoImage.birthdaySpotlights.forEach((label) => {
+        const bEl = document.createElement("div");
+        bEl.className = "mmip-spotlight-pill mmip-spot-birthday";
+        bEl.textContent = label;
+        container.appendChild(bEl);
+      });
+    }
+
     if (photoImage.memoryYearsAgo && photoImage.memoryYearsAgo >= 1) {
       const el = document.createElement("div");
       el.className = "mmip-spotlight-pill mmip-spot-today";
@@ -406,13 +416,16 @@ Module.register(ourModuleName, {
       return;
     }
     const collageMatch = this.pickCollageCompanion(nextPhoto);
-    const reqPayload = { id: this.identifier, photo: nextPhoto };
+    const reqPayload = { id: this.identifier, photo: collageMatch ? collageMatch.primary : nextPhoto };
     if (collageMatch) {
       reqPayload.companion = collageMatch.photo;
       reqPayload.collageLayout = collageMatch.layout;
+      if (collageMatch.timeCapsule) {
+        reqPayload.timeCapsule = collageMatch.timeCapsule;
+      }
     }
     if (this.config.debugToConsole) {
-      Log.log(`[MMM-ImagesPhotos] prepareNextPhoto: requesting metadata for: ${nextPhoto.path}${collageMatch ? " + " + collageMatch.photo.path : ""}`);
+      Log.log(`[MMM-ImagesPhotos] prepareNextPhoto: requesting metadata for: ${reqPayload.photo.path}${collageMatch ? " + " + collageMatch.photo.path : ""}`);
     }
     this.sendSocketNotification("GET_METADATA", reqPayload);
   },
@@ -458,11 +471,12 @@ Module.register(ourModuleName, {
 
     const seasonalMultiplier = Math.max(1, Math.round(Number(this.config.seasonalWeight) || 3));
 
-    // Apply weights cleanly without over-stacking (today/±7-day memory = 3x, favorite = +1)
+    // Apply weights cleanly without over-stacking (today/±7-day memory or birthday = 3x, favorite = +1)
     filteredPhotos.forEach((p) => {
       const isMemoryPhoto = Boolean(
         (p.memoryYearsAgo && p.memoryYearsAgo >= 1) ||
-        (p.nearMemoryYearsAgo && p.nearMemoryYearsAgo >= 1)
+        (p.nearMemoryYearsAgo && p.nearMemoryYearsAgo >= 1) ||
+        p.hasBirthday === true
       );
       let extraCopies = isMemoryPhoto ? seasonalMultiplier - 1 : 0;
       if (p.isFavorite === true) {
@@ -564,6 +578,55 @@ Module.register(ourModuleName, {
     if (isPrimaryPortrait !== needPortraitPair) return null;
 
     if (this.photoDeck && this.photoDeck.length > 0) {
+      const layout = isScreenPortrait ? "vertical" : "horizontal";
+
+      // Growth Time-Capsule Collage ("Then & Now"): pair same named person across >= 2 years apart
+      const tcProb = typeof this.config.timeCapsuleProbability === "number" ? this.config.timeCapsuleProbability : 0.35;
+      const primaryNames = Array.isArray(primaryPhoto.personNames) ? primaryPhoto.personNames : [];
+      if (primaryNames.length > 0 && primaryPhoto.dateYear && Math.random() < tcProb) {
+        let bestIdx = -1;
+        let bestGap = 1;
+        let bestName = "";
+        for (let i = 0; i < this.photoDeck.length; i++) {
+          const cand = this.photoDeck[i];
+          if (
+            cand.path === primaryPhoto.path ||
+            this.isVideo(cand) ||
+            typeof cand.isPortrait !== "boolean" ||
+            cand.isPortrait !== needPortraitPair ||
+            !cand.dateYear ||
+            !Array.isArray(cand.personNames)
+          ) {
+            continue;
+          }
+          const sharedName = primaryNames.find((n) => cand.personNames.includes(n));
+          if (!sharedName) continue;
+          const gap = Math.abs(cand.dateYear - primaryPhoto.dateYear);
+          if (gap >= 2 && gap > bestGap) {
+            bestGap = gap;
+            bestIdx = i;
+            bestName = sharedName;
+          }
+        }
+        if (bestIdx !== -1) {
+          const other = this.photoDeck.splice(bestIdx, 1)[0];
+          // Always show older photo first (top), newer photo second (bottom)
+          const older = primaryPhoto.dateYear <= other.dateYear ? primaryPhoto : other;
+          const newer = primaryPhoto.dateYear <= other.dateYear ? other : primaryPhoto;
+          return {
+            primary: older,
+            photo: newer,
+            layout,
+            timeCapsule: {
+              personName: bestName,
+              fromYear: older.dateYear,
+              toYear: newer.dateYear,
+              yearsDiff: newer.dateYear - older.dateYear
+            }
+          };
+        }
+      }
+
       const idx = this.photoDeck.findIndex(
         (p) =>
           p.path !== primaryPhoto.path &&
@@ -573,8 +636,9 @@ Module.register(ourModuleName, {
       );
       if (idx !== -1) {
         return {
+          primary: primaryPhoto,
           photo: this.photoDeck.splice(idx, 1)[0],
-          layout: isScreenPortrait ? "vertical" : "horizontal"
+          layout
         };
       }
     }
@@ -992,10 +1056,23 @@ Module.register(ourModuleName, {
     return this.getDomnotFS();
   },
 
+  getPriorityFaces(photoImage) {
+    if (!photoImage) return [];
+    // Prefer named family members' faces (ignoring background strangers/passersby)
+    if (Array.isArray(photoImage.familyFaces) && photoImage.familyFaces.length > 0) {
+      return photoImage.familyFaces;
+    }
+    if (photoImage.face && Array.isArray(photoImage.face.faces) && photoImage.face.faces.length > 0) {
+      return photoImage.face.faces;
+    }
+    return [];
+  },
+
   computeFaceObjectPosition(photoImage) {
     if (!photoImage || !photoImage.face) return null;
-    const { width, height, faces } = photoImage.face;
-    if (!width || !height || !Array.isArray(faces) || faces.length === 0) return null;
+    const { width, height } = photoImage.face;
+    const faces = this.getPriorityFaces(photoImage);
+    if (!width || !height || faces.length === 0) return null;
 
     let minX = Infinity;
     let minY = Infinity;
@@ -1022,8 +1099,9 @@ Module.register(ourModuleName, {
   computeLandscapeFaceCrop(photoImage, tw, th) {
     if (!photoImage || !photoImage.face || this.config.faceDetection === false) return null;
     if (!(th > tw)) return null; // Portrait screen only
-    const { width, height, faces } = photoImage.face;
-    if (!width || !height || width <= height || !Array.isArray(faces) || faces.length === 0) return null;
+    const { width, height } = photoImage.face;
+    const faces = this.getPriorityFaces(photoImage);
+    if (!width || !height || width <= height || faces.length === 0) return null;
 
     let minX = Infinity;
     let minY = Infinity;
@@ -1223,7 +1301,9 @@ Module.register(ourModuleName, {
     if (photoImage.location) {
       infoParts.push(`📍 ${photoImage.location}`);
     }
-    const namedPeople = Array.isArray(photoImage.personNames) ? photoImage.personNames.filter(Boolean) : [];
+    const namedPeople = Array.isArray(photoImage.personDisplayLabels) && photoImage.personDisplayLabels.length > 0
+      ? photoImage.personDisplayLabels.filter(Boolean)
+      : (Array.isArray(photoImage.personNames) ? photoImage.personNames.filter(Boolean) : []);
     if (namedPeople.length > 0) {
       infoParts.push(`👤 ${namedPeople.join(", ")}`);
     }
@@ -1499,6 +1579,14 @@ Module.register(ourModuleName, {
           });
 
           targetLayer.appendChild(grid);
+
+          if (photoImage.timeCapsule) {
+            const tc = photoImage.timeCapsule;
+            const tcBanner = document.createElement("div");
+            tcBanner.className = "mmip-timecapsule-banner";
+            tcBanner.textContent = `⏳ ${tc.personName} · ${tc.yearsDiff}년의 성장 (${tc.fromYear} → ${tc.toYear})`;
+            targetLayer.appendChild(tcBanner);
+          }
         } else {
           // --- SINGLE IMAGE LOGIC (FS) ---
           const img = document.createElement("img");

@@ -192,24 +192,24 @@ body.mmip-paused .MMM-ImagesPhotos .mmip-collage-img {
   animation-play-state: paused !important;
 }
 
-/* Keyframes (uniform tranquil 3% zoom and 3% total pan travel within safe edge margins) */
+/* Keyframes (balanced 4% zoom and 4% total pan travel within safe edge margins) */
 @keyframes ip-zoom {
   0% { transform: scale(var(--base-scale)); }
-  100% { transform: scale(calc(var(--base-scale) * 1.03)); }
+  100% { transform: scale(calc(var(--base-scale) * 1.04)); }
 }
 
 @keyframes ip-zoom-out {
-  0% { transform: scale(calc(var(--base-scale) * 1.03)); }
+  0% { transform: scale(calc(var(--base-scale) * 1.04)); }
   100% { transform: scale(var(--base-scale)); }
 }
 
 @keyframes ip-face-zoom-in {
   0% { transform: scale(var(--base-scale)); }
-  100% { transform: scale(calc(var(--base-scale) * 1.03)); }
+  100% { transform: scale(calc(var(--base-scale) * 1.04)); }
 }
 
 @keyframes ip-face-zoom-out {
-  0% { transform: scale(calc(var(--base-scale) * 1.03)); }
+  0% { transform: scale(calc(var(--base-scale) * 1.04)); }
   100% { transform: scale(var(--base-scale)); }
 }
 
@@ -221,60 +221,60 @@ body.mmip-paused .MMM-ImagesPhotos .mmip-collage-img {
 }
 
 @keyframes ip-panleft {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translateX(1.5%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translateX(-1.5%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translateX(2.0%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translateX(-2.0%); }
 }
 
 @keyframes ip-panright {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translateX(-1.5%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translateX(1.5%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translateX(-2.0%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translateX(2.0%); }
 }
 
 @keyframes ip-panup {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translateY(1.5%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translateY(-1.5%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translateY(2.0%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translateY(-2.0%); }
 }
 
 @keyframes ip-pandown {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translateY(-1.5%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translateY(1.5%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translateY(-2.0%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translateY(2.0%); }
 }
 
 @keyframes ip-zoom-panright {
-  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateX(-1.0%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.06)) translateX(2.0%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateX(-1.25%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.07)) translateX(2.25%); }
 }
 
 @keyframes ip-zoom-panleft {
-  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateX(1.0%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.06)) translateX(-2.0%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateX(1.25%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.07)) translateX(-2.25%); }
 }
 
 @keyframes ip-zoom-panup {
-  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateY(1.0%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.06)) translateY(-2.0%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateY(1.25%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.07)) translateY(-2.25%); }
 }
 
 @keyframes ip-zoom-pandown {
-  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateY(-1.0%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.06)) translateY(2.0%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.03)) translateY(-1.25%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.07)) translateY(2.25%); }
 }
 
 @keyframes ip-pan-diag-tl-br {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translate(-1.05%, -1.05%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translate(1.05%, 1.05%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translate(-1.5%, -1.5%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translate(1.5%, 1.5%); }
 }
 @keyframes ip-pan-diag-tr-bl {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translate(1.05%, -1.05%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translate(-1.05%, 1.05%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translate(1.5%, -1.5%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translate(-1.5%, 1.5%); }
 }
 @keyframes ip-pan-diag-bl-tr {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translate(-1.05%, 1.05%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translate(1.05%, -1.05%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translate(-1.5%, 1.5%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translate(1.5%, -1.5%); }
 }
 @keyframes ip-pan-diag-br-tl {
-  0% { transform: scale(calc(var(--base-scale) * 1.04)) translate(1.05%, 1.05%); }
-  100% { transform: scale(calc(var(--base-scale) * 1.04)) translate(-1.05%, -1.05%); }
+  0% { transform: scale(calc(var(--base-scale) * 1.05)) translate(1.5%, 1.5%); }
+  100% { transform: scale(calc(var(--base-scale) * 1.05)) translate(-1.5%, -1.5%); }
 }
 
 @keyframes ip-still {
@@ -320,6 +320,12 @@ body.mmip-paused .MMM-ImagesPhotos .mmip-collage-img {
   font-size: 26px;
   background: linear-gradient(135deg, rgba(255, 149, 0, 0.95), rgba(255, 59, 92, 0.95));
   box-shadow: 0 6px 24px rgba(255, 94, 98, 0.55);
+}
+
+.mmip-spot-birthday {
+  font-size: 26px;
+  background: linear-gradient(135deg, rgba(230, 73, 128, 0.96), rgba(255, 146, 43, 0.96));
+  box-shadow: 0 6px 26px rgba(230, 73, 128, 0.58);
 }
 
 .mmip-spot-week {
@@ -474,6 +480,7 @@ body.mmip-gallery-mode .region.middle,
 body.mmip-gallery-mode .mmip-meta-stack,
 body.mmip-gallery-mode .exif-info,
 body.mmip-gallery-mode .mmip-qr-code,
+body.mmip-gallery-mode .mmip-timecapsule-banner,
 body.mmip-gallery-mode .mmip-collage-caption {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -507,6 +514,30 @@ body.mmip-gallery-mode .region.bottom::before {
   padding: 6px 14px;
 }
 
-.MMM-ImagesPhotos .mmip-meta-compact .mmip-spot-today {
+.MMM-ImagesPhotos .mmip-meta-compact .mmip-spot-today,
+.MMM-ImagesPhotos .mmip-meta-compact .mmip-spot-birthday {
   font-size: 21px;
+}
+
+/* Growth Time-Capsule Center Seam Banner ("Then & Now") */
+.MMM-ImagesPhotos .mmip-timecapsule-banner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  padding: 10px 24px;
+  border-radius: 999px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.88), rgba(76, 110, 245, 0.86));
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+  pointer-events: none;
 }

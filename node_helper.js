@@ -166,6 +166,47 @@ function computeSeasonalMemory(year, month, day) {
 	return { memoryYearsAgo, nearMemoryYearsAgo, isSameSeason };
 }
 
+function computeAgeAtPhotoDate(birthDate, photoDate) {
+	if (!birthDate || !photoDate || !photoDate.year || !photoDate.month || !photoDate.day) return "";
+	const m = String(birthDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+	if (!m) return "";
+	const bY = Number(m[1]);
+	const bM = Number(m[2]);
+	const bD = Number(m[3]);
+	const pY = Number(photoDate.year);
+	const pM = Number(photoDate.month);
+	const pD = Number(photoDate.day);
+	const totalMonths = (pY - bY) * 12 + (pM - bM) - (pD < bD ? 1 : 0);
+	if (totalMonths < 0) return "";
+	if (totalMonths === 0) return "신생아";
+	if (totalMonths < 12) return `생후 ${totalMonths}개월`;
+	return `${Math.floor(totalMonths / 12)}살`;
+}
+
+function computeBirthdayBadge(name, birthDate) {
+	if (!name || !birthDate) return null;
+	const m = String(birthDate).trim().match(/^(?:\d{4}-)?(\d{2})-(\d{2})$/);
+	if (!m) return null;
+	const bM = Number(m[1]);
+	const bD = Number(m[2]);
+	const now = new Date();
+	const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+	const candidates = [
+		Date.UTC(now.getFullYear() - 1, bM - 1, bD),
+		Date.UTC(now.getFullYear(), bM - 1, bD),
+		Date.UTC(now.getFullYear() + 1, bM - 1, bD)
+	];
+	let bestDiff = 999;
+	for (const c of candidates) {
+		const diff = Math.round((c - todayUtc) / 86400000);
+		if (Math.abs(diff) < Math.abs(bestDiff)) bestDiff = diff;
+	}
+	if (bestDiff === 0) return `🎉 오늘은 ${name} 생일!`;
+	if (bestDiff >= 1 && bestDiff <= 3) return `🎂 ${name} 생일 D-${bestDiff}`;
+	if (bestDiff <= -1 && bestDiff >= -2) return `🎉 ${name} 생일 축하해!`;
+	return null;
+}
+
 function loadDisplayState() {
 	const defaults = {
 		galleryMode: false,
@@ -277,15 +318,18 @@ module.exports = NodeHelper.create({
 		return this.peopleIndex;
 	},
 
-	getPeopleInfoForPhoto(relPath) {
+	getPeopleInfoForPhoto(relPath, photoDate = null) {
 		const idx = this.refreshPeopleIndexIfChanged();
 		const normalized = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
 		const photo = idx.photos && idx.photos[normalized];
 		if (!photo || !Array.isArray(photo.faces) || photo.faces.length === 0) {
-			return { personIds: [], personNames: [] };
+			return { personIds: [], personNames: [], personDisplayLabels: [], birthdaySpotlights: [], hasBirthday: false, familyFaces: [] };
 		}
 		const idSet = new Set();
 		const nameSet = new Set();
+		const labelMap = new Map();
+		const birthdaySet = new Set();
+		const familyFaces = [];
 		for (const f of photo.faces) {
 			const pid = f && f.personId;
 			if (!pid) continue;
@@ -293,12 +337,27 @@ module.exports = NodeHelper.create({
 			if (!p) continue;
 			idSet.add(pid);
 			if (!p.hidden && p.name && p.name.trim()) {
-				nameSet.add(p.name.trim());
+				const cleanName = p.name.trim();
+				nameSet.add(cleanName);
+				if (!labelMap.has(cleanName)) {
+					const ageLbl = computeAgeAtPhotoDate(p.birthDate, photoDate);
+					labelMap.set(cleanName, ageLbl ? `${cleanName}(${ageLbl})` : cleanName);
+				}
+				const bday = computeBirthdayBadge(cleanName, p.birthDate);
+				if (bday) birthdaySet.add(bday);
+				if (Array.isArray(f.box) && f.box.length === 4) {
+					familyFaces.push({ x: f.box[0], y: f.box[1], w: f.box[2], h: f.box[3] });
+				}
 			}
 		}
+		const birthdaySpotlights = Array.from(birthdaySet);
 		return {
 			personIds: Array.from(idSet),
-			personNames: Array.from(nameSet)
+			personNames: Array.from(nameSet),
+			personDisplayLabels: Array.from(labelMap.values()),
+			birthdaySpotlights,
+			hasBirthday: birthdaySpotlights.length > 0,
+			familyFaces
 		};
 	},
 
@@ -553,9 +612,15 @@ module.exports = NodeHelper.create({
 
 		this.expressApp.post("/MMM-ImagesPhotos/api/refresh", (req, res) => {
 			const instances = Array.from(this.activeInstances);
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
 			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
 			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
+			if (pInfoNow.hasBirthday) {
+				photoEntry.hasBirthday = true;
+				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
+			}
+			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("PHOTOS_UPDATED", { id });
@@ -575,9 +640,15 @@ module.exports = NodeHelper.create({
 			else if (action === "toggle-pause") this.pausedState = !this.pausedState;
 
 			const instances = Array.from(this.activeInstances);
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
 			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
 			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
+			if (pInfoNow.hasBirthday) {
+				photoEntry.hasBirthday = true;
+				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
+			}
+			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("REMOTE_CONTROL", { id, action });
@@ -605,9 +676,15 @@ module.exports = NodeHelper.create({
 			}
 			saveJsonCacheAtomic(FAVORITES_FILE, Array.from(this.favorites));
 
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
 			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
 			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
+			if (pInfoNow.hasBirthday) {
+				photoEntry.hasBirthday = true;
+				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
+			}
+			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("FAVORITE_UPDATED", { id, path: targetPath, isFavorite });
@@ -700,9 +777,15 @@ module.exports = NodeHelper.create({
 				photoEntry.isSameSeason = sm.isSameSeason;
 			}
 
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
 			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
 			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
+			if (pInfoNow.hasBirthday) {
+				photoEntry.hasBirthday = true;
+				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
+			}
+			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("SHOW_PHOTO_NOW", {
@@ -741,9 +824,15 @@ module.exports = NodeHelper.create({
 				}
 			}
 
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel);
+			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
 			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
 			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
+			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
+			if (pInfoNow.hasBirthday) {
+				photoEntry.hasBirthday = true;
+				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
+			}
+			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("PHOTOS_UPDATED", { id });
@@ -779,12 +868,15 @@ module.exports = NodeHelper.create({
 			}
 		}
 		if (notification === "GET_METADATA") {
-			const { id, photo, companion, collageLayout } = payload;
+			const { id, photo, companion, collageLayout, timeCapsule } = payload;
 			try {
 				const photoObject = await this.enrichPhotoMetadata(id, photo);
 				if (companion && collageLayout) {
 					photoObject.companion = await this.enrichPhotoMetadata(id, companion);
 					photoObject.collageLayout = collageLayout;
+				}
+				if (timeCapsule) {
+					photoObject.timeCapsule = timeCapsule;
 				}
 				this.sendSocketNotification("METADATA_RESPONSE", { id: id, photo: photoObject });
 			} catch (e) {
@@ -872,9 +964,20 @@ module.exports = NodeHelper.create({
 			photoObject.face = await this.runFaceDetection(imagePath, id);
 		}
 
-		const pInfo = this.getPeopleInfoForPhoto(photo.path);
+		let resolvedDate = null;
+		if (photoObject.exif && photoObject.exif.tags && typeof photoObject.exif.tags.DateTimeOriginal === "number") {
+			const dt = new Date(photoObject.exif.tags.DateTimeOriginal * 1000);
+			resolvedDate = { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, day: dt.getUTCDate() };
+		} else if (this.dateCache[photo.path] && this.dateCache[photo.path].year) {
+			resolvedDate = this.dateCache[photo.path];
+		}
+		const pInfo = this.getPeopleInfoForPhoto(photo.path, resolvedDate);
 		photoObject.personIds = pInfo.personIds;
 		photoObject.personNames = pInfo.personNames;
+		photoObject.personDisplayLabels = pInfo.personDisplayLabels;
+		photoObject.birthdaySpotlights = pInfo.birthdaySpotlights;
+		photoObject.hasBirthday = pInfo.hasBirthday;
+		photoObject.familyFaces = pInfo.familyFaces;
 
 		return photoObject;
 	},
@@ -948,15 +1051,20 @@ module.exports = NodeHelper.create({
 			}
 			if (dc && dc.year && dc.month && dc.day) {
 				entry.dateStr = formatDateStr(dc.year, dc.month, dc.day);
+				entry.dateYear = dc.year;
 				const sm = computeSeasonalMemory(dc.year, dc.month, dc.day);
 				if (sm.memoryYearsAgo >= 1) entry.memoryYearsAgo = sm.memoryYearsAgo;
 				if (sm.nearMemoryYearsAgo >= 1) entry.nearMemoryYearsAgo = sm.nearMemoryYearsAgo;
 				entry.isSameSeason = sm.isSameSeason;
 			}
 			entry.isFavorite = this.favorites.has(img);
-			const pInfo = this.getPeopleInfoForPhoto(img);
+			const pInfo = this.getPeopleInfoForPhoto(img, dc || null);
 			if (pInfo.personIds.length > 0) entry.personIds = pInfo.personIds;
 			if (pInfo.personNames.length > 0) entry.personNames = pInfo.personNames;
+			if (pInfo.hasBirthday) {
+				entry.hasBirthday = true;
+				entry.birthdaySpotlights = pInfo.birthdaySpotlights;
+			}
 			return entry;
 		});
 		if (dimUpdated) {
