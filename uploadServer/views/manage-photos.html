@@ -445,7 +445,7 @@
             position: fixed;
             inset: 0;
             background: rgba(0, 0, 0, 0.96);
-            z-index: 1000;
+            z-index: 2400;
             display: none;
             flex-direction: column;
             justify-content: space-between;
@@ -576,6 +576,37 @@
             justify-content: center;
             gap: 6px;
             padding: 4px 12px 2px;
+            z-index: 1005;
+        }
+        .fs-meta-bar {
+            display: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 6px 12px;
+            padding: 6px 14px 4px;
+            color: rgba(255, 255, 255, 0.88);
+            font-size: 12.5px;
+            font-weight: 600;
+            text-align: center;
+            z-index: 1005;
+        }
+        .fs-meta-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.11);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            white-space: nowrap;
+        }
+        .fs-audit-bar {
+            display: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+            padding: 6px 12px 2px;
             z-index: 1005;
         }
         .fs-face-chip {
@@ -1031,7 +1062,9 @@
             <div id="fs-face-box" class="fs-face-box"><span id="fs-face-box-label" class="fs-face-box-label"></span></div>
             <button type="button" class="fs-nav-arrow fs-nav-next" onclick="event.stopPropagation(); stepFullscreen(1)">›</button>
         </div>
+        <div class="fs-meta-bar" id="fs-meta-bar" onclick="event.stopPropagation()"></div>
         <div class="fs-faces-bar" id="fs-faces-bar" onclick="event.stopPropagation()"></div>
+        <div class="fs-audit-bar" id="fs-audit-bar" onclick="event.stopPropagation()"></div>
         <div class="fs-bottom-bar" onclick="event.stopPropagation()">
             <button type="button" class="fs-act-btn blue" onclick="castCurrentFullscreen(false)">📺 액자에 띄우기</button>
             <button type="button" class="fs-act-btn gold" onclick="castCurrentFullscreen(true)">📌 띄우고 고정</button>
@@ -1095,7 +1128,11 @@
         let pickerContext = null;
         let pickerPeopleCache = [];
         let fsCurrentFaces = [];
+        let fsCurrentRelPath = '';
+        let fsMode = 'grid';
         let auditCurrentMode = 'normal';
+        let auditSuspectsList = [];
+        let fsAuditIndex = -1;
         let activeQuickFilter = 'all';
         let selectMode = false;
         let selectedSet = new Set();
@@ -1367,11 +1404,13 @@
             }
         }
 
-        // --- Fullscreen Swipe Lightbox ---
+        // --- Fullscreen Swipe Lightbox (Grid Mode & Audit Reclassification Mode) ---
         function renderFullscreenAt(idx) {
             if (idx < 0 || idx >= fsVisibleCards.length) return;
+            fsMode = 'grid';
             fsIndex = idx;
             const card = fsVisibleCards[fsIndex];
+            fsCurrentRelPath = card.dataset.rel;
             const content = document.getElementById('fullscreen-content');
             content.innerHTML = '';
 
@@ -1389,16 +1428,118 @@
             document.getElementById('fs-title').textContent = card.dataset.name;
             document.getElementById('fs-download-link').href = card.dataset.download;
             document.getElementById('fs-rotate-btn').style.display = card.dataset.rotatable === '1' ? 'inline-flex' : 'none';
+            document.getElementById('fs-fav-btn').style.display = 'inline-flex';
+            const auditBar = document.getElementById('fs-audit-bar');
+            if (auditBar) { auditBar.style.display = 'none'; auditBar.innerHTML = ''; }
 
             const fsFav = document.getElementById('fs-fav-btn');
             const isFav = card.dataset.fav === '1';
             fsFav.textContent = isFav ? '★ 즐겨찾기' : '☆ 즐겨찾기';
             fsFav.classList.toggle('gold', isFav);
 
-            loadFullscreenFaceChips(card.dataset.rel);
+            loadFullscreenMeta(card.dataset.rel);
+            loadFullscreenFaceChips(card.dataset.rel, null);
         }
 
-        async function loadFullscreenFaceChips(relPath) {
+        function openAuditPhotoFullscreen(auditIdx) {
+            if (auditIdx < 0 || auditIdx >= auditSuspectsList.length) return;
+            fsMode = 'audit';
+            fsAuditIndex = auditIdx;
+            const s = auditSuspectsList[fsAuditIndex];
+            if (!s) return;
+            fsCurrentRelPath = s.relPath;
+
+            const overlay = document.getElementById('fullscreen-overlay');
+            overlay.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+
+            const content = document.getElementById('fullscreen-content');
+            content.innerHTML = '';
+            const img = document.createElement('img');
+            img.src = s.photoFullUrl;
+            img.onload = () => {
+                if (fsMode === 'audit' && fsCurrentRelPath === s.relPath) {
+                    const matchIdx = fsCurrentFaces.findIndex((f) => f.faceId === s.faceId);
+                    if (matchIdx >= 0) showFaceBoxOverlay(matchIdx);
+                }
+            };
+            content.appendChild(img);
+
+            const fileName = (s.relPath || '').split('/').pop();
+            const encRel = String(s.relPath || '').split('/').map(encodeURIComponent).join('/');
+            document.getElementById('fs-counter').textContent = `🔍 오분류 점검 ${fsAuditIndex + 1} / ${auditSuspectsList.length}`;
+            document.getElementById('fs-title').textContent = fileName;
+            document.getElementById('fs-download-link').href = `/download/${encRel}`;
+            document.getElementById('fs-rotate-btn').style.display = 'none';
+            document.getElementById('fs-fav-btn').style.display = 'none';
+
+            const auditBar = document.getElementById('fs-audit-bar');
+            if (auditBar) {
+                const safeRel = (s.relPath || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                const safeFid = (s.faceId || '').replace(/'/g, "\\'");
+                const safeThumb = (s.faceThumbUrl || '').replace(/'/g, "\\'");
+                const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                const sugBtn = s.suggestedPersonId && s.suggestedName
+                    ? `<button type="button" class="fs-act-btn" style="background:#7048e8;" onclick="auditFullscreenResolve('move', '${s.suggestedPersonId.replace(/'/g, "\\'")}', '${esc(s.suggestedName).replace(/'/g, "\\'")}')">➡️ ${esc(s.suggestedName)}(으)로 이동</button>`
+                    : '';
+                auditBar.innerHTML = `
+                    ${sugBtn}
+                    <button type="button" class="fs-act-btn green" onclick="auditFullscreenResolve('verify')">✅ 맞음</button>
+                    <button type="button" class="fs-act-btn" onclick="openPickerFromAudit('${s.cardId}', '${safeRel}', '${safeFid}', '${safeThumb}')">👤 다른 인물</button>
+                    <button type="button" class="fs-act-btn" style="background:#e03131;" onclick="auditFullscreenResolve('remove')">🚫 제외</button>`;
+                auditBar.style.display = 'flex';
+            }
+
+            loadFullscreenMeta(s.relPath);
+            loadFullscreenFaceChips(s.relPath, s.faceId);
+        }
+
+        async function auditFullscreenResolve(action, targetPersonId, targetName) {
+            const s = auditSuspectsList[fsAuditIndex];
+            if (!s) return;
+            if (action === 'verify') {
+                await auditVerifyFace(s.cardId, s.relPath, s.faceId);
+            } else if (action === 'remove') {
+                await auditQuickAction(s.cardId, s.relPath, s.faceId, '__remove__', '');
+            } else if (action === 'move' && targetPersonId) {
+                await auditQuickAction(s.cardId, s.relPath, s.faceId, targetPersonId, targetName);
+            }
+            if (auditSuspectsList.length === 0) {
+                closeFullscreen();
+            } else {
+                const nextIdx = Math.min(fsAuditIndex, auditSuspectsList.length - 1);
+                openAuditPhotoFullscreen(nextIdx);
+            }
+        }
+
+        async function loadFullscreenMeta(relPath) {
+            const metaBar = document.getElementById('fs-meta-bar');
+            if (!metaBar) return;
+            metaBar.innerHTML = '';
+            metaBar.style.display = 'none';
+            if (!relPath) return;
+            try {
+                const res = await fetch(`/manage/api/photo/meta?relPath=${encodeURIComponent(relPath)}`);
+                const m = await res.json();
+                if (!m || !m.ok || fsCurrentRelPath !== relPath) return;
+                const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                const pills = [];
+                if (m.dateTime) pills.push(`<span class="fs-meta-pill">🗓️ ${esc(m.dateTime)}</span>`);
+                if (m.location) pills.push(`<span class="fs-meta-pill">📍 ${esc(m.location)}</span>`);
+                if (m.folder) pills.push(`<span class="fs-meta-pill">📁 ${esc(m.folder)}</span>`);
+                if (m.camera) pills.push(`<span class="fs-meta-pill">📷 ${esc(m.camera)}${m.settings ? ` · ${esc(m.settings)}` : ''}</span>`);
+                else if (m.settings) pills.push(`<span class="fs-meta-pill">⚙️ ${esc(m.settings)}</span>`);
+                if (m.width && m.height) pills.push(`<span class="fs-meta-pill">📐 ${m.width}×${m.height} · ${esc(m.sizeLabel)}</span>`);
+                else if (m.sizeLabel) pills.push(`<span class="fs-meta-pill">💾 ${esc(m.sizeLabel)}</span>`);
+
+                if (pills.length > 0) {
+                    metaBar.innerHTML = pills.join('');
+                    metaBar.style.display = 'flex';
+                }
+            } catch (_) {}
+        }
+
+        async function loadFullscreenFaceChips(relPath, autoHighlightFaceId) {
             const bar = document.getElementById('fs-faces-bar');
             hideFaceBoxOverlay();
             fsCurrentFaces = [];
@@ -1410,9 +1551,8 @@
                 const res = await fetch(`/manage/api/people/photo?relPath=${encodeURIComponent(relPath)}`);
                 const data = await res.json();
                 if (!data.ok || !Array.isArray(data.faces) || data.faces.length === 0) return;
-                // Ensure we are still viewing the same card
-                const curCard = fsVisibleCards[fsIndex];
-                if (!curCard || curCard.dataset.rel !== relPath) return;
+                // Ensure we are still viewing the same photo
+                if (fsCurrentRelPath !== relPath) return;
 
                 fsCurrentFaces = data.faces;
                 bar.innerHTML = data.faces.map((f, idx) => {
@@ -1424,6 +1564,16 @@
                     return `<button type="button" class="fs-face-chip" data-face-idx="${idx}" onmouseenter="showFaceBoxOverlay(${idx})" onmouseleave="hideFaceBoxOverlay()" onfocus="showFaceBoxOverlay(${idx})" onblur="hideFaceBoxOverlay()" ontouchstart="showFaceBoxOverlay(${idx})" onclick="openPersonPickerForFace('${safeRel}', '${safeFid}', '${(f.personId || '').replace(/'/g, "\\'")}', '${safeThumb}', ${idx})" title="마우스 올리면 위치 표시 · 클릭하면 인물 수정">${imgTag}<span>${safeName}</span></button>`;
                 }).join('');
                 bar.style.display = 'flex';
+
+                if (autoHighlightFaceId) {
+                    const matchIdx = fsCurrentFaces.findIndex((f) => f.faceId === autoHighlightFaceId);
+                    if (matchIdx >= 0) {
+                        const img = document.querySelector('#fullscreen-content img');
+                        if (img && img.complete && img.naturalWidth > 0) {
+                            showFaceBoxOverlay(matchIdx);
+                        }
+                    }
+                }
             } catch (_) {}
         }
 
@@ -1668,7 +1818,12 @@
                     if (ctx.auditCardId) {
                         const ac = document.getElementById(ctx.auditCardId);
                         if (ac) ac.remove();
+                        auditSuspectsList = auditSuspectsList.filter((item) => item.cardId !== ctx.auditCardId);
                         updateAuditRemainingCount();
+                        if (fsMode === 'audit' && document.getElementById('fullscreen-overlay').style.display === 'flex') {
+                            if (auditSuspectsList.length === 0) closeFullscreen();
+                            else openAuditPhotoFullscreen(Math.min(fsAuditIndex, auditSuspectsList.length - 1));
+                        }
                     }
                     // If currently inside the old person's album and we moved/removed it, remove card smoothly
                     if (CURRENT_PERSON_ID && ctx.currentPersonId === CURRENT_PERSON_ID && targetPersonId !== CURRENT_PERSON_ID) {
@@ -1763,14 +1918,15 @@
                     subEl.textContent = `미확인 얼굴 ${data.totalChecked}개 점검 완료 · 의심 ${data.totalSuspects}건 발견`;
                 }
                 const suspects = Array.isArray(data.suspects) ? data.suspects : [];
+                auditSuspectsList = suspects.map((s, idx) => ({ ...s, cardId: `audit-card-${idx}` }));
                 if (cntEl) cntEl.textContent = `남은 의심 항목 ${suspects.length}건`;
                 if (suspects.length === 0) {
                     listEl.innerHTML = '<div style="text-align:center;padding:28px 12px;color:var(--muted);font-size:14px;font-weight:700;">✅ 오분류로 의심되는 사진이 없습니다!</div>';
                     return;
                 }
 
-                listEl.innerHTML = suspects.map((s, idx) => {
-                    const cardId = `audit-card-${idx}`;
+                listEl.innerHTML = auditSuspectsList.map((s, idx) => {
+                    const cardId = s.cardId;
                     const fileName = (s.relPath || '').split('/').pop();
                     const safeRel = (s.relPath || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     const safeFid = (s.faceId || '').replace(/'/g, "\\'");
@@ -1787,8 +1943,8 @@
                     return `
                         <div class="audit-card" id="${cardId}">
                             <div class="audit-card-top">
-                                <img src="${s.photoThumbUrl}" class="audit-photo-thumb" alt="" loading="lazy" onclick="window.open('${s.photoFullUrl}', '_blank')" title="원본 사진 새 창으로 보기">
-                                <img src="${s.faceThumbUrl}" class="audit-face-thumb" alt="" loading="lazy">
+                                <img src="${s.photoThumbUrl}" class="audit-photo-thumb" alt="" loading="lazy" onclick="openAuditPhotoFullscreenByCard('${cardId}')" title="전체화면으로 크게 보기 (메타데이터 · 얼굴 위치 표시)">
+                                <img src="${s.faceThumbUrl}" class="audit-face-thumb" alt="" loading="lazy" style="cursor:pointer;" onclick="openAuditPhotoFullscreenByCard('${cardId}')" title="전체화면으로 크게 보기">
                                 <div class="audit-card-info">
                                     ${badgeHtml}
                                     <div class="audit-file-lbl" title="${esc(s.relPath)}">${esc(fileName)}</div>
@@ -1808,6 +1964,11 @@
             }
         }
 
+        function openAuditPhotoFullscreenByCard(cardId) {
+            const idx = auditSuspectsList.findIndex((item) => item.cardId === cardId);
+            if (idx >= 0) openAuditPhotoFullscreen(idx);
+        }
+
         async function auditVerifyFace(cardId, relPath, faceId) {
             try {
                 const res = await fetch('/manage/api/people/verify-face', {
@@ -1819,6 +1980,7 @@
                 if (!res.ok || !data.ok) throw new Error(data.error || '실패');
                 const el = document.getElementById(cardId);
                 if (el) el.remove();
+                auditSuspectsList = auditSuspectsList.filter((item) => item.cardId !== cardId);
                 updateAuditRemainingCount();
                 showToast('✅ 정상 분류로 확인했습니다.');
             } catch (err) {
@@ -1837,6 +1999,7 @@
                 if (!res.ok || !data.ok) throw new Error(data.error || '실패');
                 const el = document.getElementById(cardId);
                 if (el) el.remove();
+                auditSuspectsList = auditSuspectsList.filter((item) => item.cardId !== cardId);
                 updateAuditRemainingCount();
                 const gridCard = getAllCards().find((c) => c.dataset.rel === relPath);
                 if (gridCard) {
@@ -1924,6 +2087,12 @@
         }
 
         function stepFullscreen(delta) {
+            if (fsMode === 'audit') {
+                if (auditSuspectsList.length === 0) return;
+                const next = (fsAuditIndex + delta + auditSuspectsList.length) % auditSuspectsList.length;
+                openAuditPhotoFullscreen(next);
+                return;
+            }
             if (fsVisibleCards.length === 0) return;
             const next = (fsIndex + delta + fsVisibleCards.length) % fsVisibleCards.length;
             renderFullscreenAt(next);
@@ -1938,6 +2107,10 @@
         }
 
         function castCurrentFullscreen(pause) {
+            if (fsCurrentRelPath) {
+                castToFrame(fsCurrentRelPath, pause);
+                return;
+            }
             const card = fsVisibleCards[fsIndex];
             if (card) castToFrame(card.dataset.rel, pause);
         }
@@ -2009,15 +2182,16 @@
                 closePersonPicker();
                 return;
             }
-            if (e.key === 'Escape' && document.getElementById('audit-modal').style.display === 'flex') {
-                closeAuditModal();
+            const overlay = document.getElementById('fullscreen-overlay');
+            if (overlay.style.display === 'flex') {
+                if (e.key === 'Escape') closeFullscreen();
+                if (e.key === 'ArrowLeft') stepFullscreen(-1);
+                if (e.key === 'ArrowRight') stepFullscreen(1);
                 return;
             }
-            const overlay = document.getElementById('fullscreen-overlay');
-            if (overlay.style.display === 'none') return;
-            if (e.key === 'Escape') closeFullscreen();
-            if (e.key === 'ArrowLeft') stepFullscreen(-1);
-            if (e.key === 'ArrowRight') stepFullscreen(1);
+            if (e.key === 'Escape' && document.getElementById('audit-modal').style.display === 'flex') {
+                closeAuditModal();
+            }
         });
 
         // --- Folder Inline Ajax Upload ---

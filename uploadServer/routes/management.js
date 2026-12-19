@@ -3,6 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const { exec, execFile } = require("child_process");
+const exifParser = require("exif-parser");
 const fileUtils = require("../lib/file-utils");
 const {
 	isMagicMirrorRunning,
@@ -15,6 +16,7 @@ const peopleUtils = require("../lib/people-utils");
 const { render } = require("../lib/view-renderer");
 
 const THUMB_DIR = path.join(__dirname, "..", "..", ".cache", "thumbs");
+const GEOCODE_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "geocode-cache.json");
 const BRIGHTNESS_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "brightness.json");
 const DISPLAY_STATE_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "display-state.json");
 
@@ -411,6 +413,87 @@ function createManagementRouter(uploadDir) {
 		});
 
 		res.send(pageContent);
+	});
+
+	// --- Photo EXIF & Location Metadata API (for Lightbox & Audit Fullscreen) ---
+	router.get("/api/photo/meta", (req, res) => {
+		const relPath = (req.query.relPath || "").toString().trim();
+		const safe = fileUtils.resolveSafeUploadPath(uploadDir, relPath);
+		if (!safe || !fs.existsSync(safe.fullPath)) {
+			return res.status(404).json({ ok: false, error: "파일을 찾을 수 없습니다." });
+		}
+		const stat = fs.statSync(safe.fullPath);
+		const ext = path.extname(safe.fullPath).toLowerCase();
+		const folderRel = safe.relPath.includes("/") ? safe.relPath.substring(0, safe.relPath.lastIndexOf("/")) : "";
+		const meta = {
+			ok: true,
+			relPath: safe.relPath,
+			fileName: path.basename(safe.fullPath).replace(/^!/, ""),
+			folder: folderRel.replace(/!/g, ""),
+			sizeBytes: stat.size,
+			sizeLabel: stat.size >= 1024 * 1024 ? `${(stat.size / (1024 * 1024)).toFixed(1)}MB` : `${Math.round(stat.size / 1024)}KB`,
+			dateTime: "",
+			location: "",
+			camera: "",
+			settings: "",
+			width: null,
+			height: null,
+			isFavorite: fileUtils.loadFavorites().has(safe.relPath)
+		};
+
+		if ([".jpg", ".jpeg", ".tif", ".tiff"].includes(ext)) {
+			try {
+				const fd = fs.openSync(safe.fullPath, "r");
+				const buf = Buffer.alloc(Math.min(stat.size, 65536));
+				fs.readSync(fd, buf, 0, buf.length, 0);
+				fs.closeSync(fd);
+				const parsed = exifParser.create(buf).parse();
+				if (parsed && parsed.imageSize && parsed.imageSize.width && parsed.imageSize.height) {
+					const orient = parsed.tags && parsed.tags.Orientation;
+					const rotated = orient >= 5 && orient <= 8;
+					meta.width = rotated ? parsed.imageSize.height : parsed.imageSize.width;
+					meta.height = rotated ? parsed.imageSize.width : parsed.imageSize.height;
+				}
+				const t = parsed && parsed.tags ? parsed.tags : null;
+				if (t) {
+					if (typeof t.DateTimeOriginal === "number") {
+						const d = new Date(t.DateTimeOriginal * 1000);
+						meta.dateTime = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+					}
+					if (t.Model) meta.camera = String(t.Model).trim();
+					const sp = [];
+					if (t.FocalLength) sp.push(`${Math.round(t.FocalLength)}mm`);
+					if (t.FNumber) sp.push(`f/${Number(t.FNumber).toFixed(1)}`);
+					if (t.ExposureTime) {
+						sp.push(t.ExposureTime < 1 ? `1/${Math.round(1 / t.ExposureTime)}s` : `${t.ExposureTime}s`);
+					}
+					if (t.ISO) sp.push(`ISO ${t.ISO}`);
+					if (sp.length) meta.settings = sp.join(" ");
+
+					if (t.GPSLatitude && t.GPSLongitude && fs.existsSync(GEOCODE_CACHE_FILE)) {
+						try {
+							const geo = JSON.parse(fs.readFileSync(GEOCODE_CACHE_FILE, "utf8"));
+							const keyKo = `${Number(t.GPSLatitude).toFixed(4)},${Number(t.GPSLongitude).toFixed(4)},ko`;
+							const keyEn = `${Number(t.GPSLatitude).toFixed(4)},${Number(t.GPSLongitude).toFixed(4)},en`;
+							if (geo[keyKo]) meta.location = geo[keyKo];
+							else if (geo[keyEn]) meta.location = geo[keyEn];
+						} catch (_) {}
+					}
+				}
+			} catch (_) {}
+		}
+
+		if (!meta.dateTime) {
+			const dc = fileUtils.loadDateCache()[safe.relPath];
+			if (dc && dc.year && dc.month && dc.day) {
+				meta.dateTime = `${dc.year}-${String(dc.month).padStart(2, "0")}-${String(dc.day).padStart(2, "0")}`;
+			} else {
+				const d = new Date(stat.mtimeMs);
+				meta.dateTime = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+			}
+		}
+
+		res.json(meta);
 	});
 
 	// --- Ajax Photo Action APIs (Zero Page Reload) ---
