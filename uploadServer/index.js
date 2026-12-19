@@ -110,26 +110,26 @@ const upload = multer({
 });
 
 // --- Middleware ---
+app.disable("etag");
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use((req, res, next) => {
 	const ae = String(req.headers["accept-encoding"] || "");
-	if (!ae.includes("gzip")) return next();
 	const origSend = res.send.bind(res);
 	res.send = (body) => {
 		if (res.headersSent || res.getHeader("Content-Encoding")) return origSend(body);
 		const isStr = typeof body === "string";
-		const buf = isStr ? Buffer.from(body) : (Buffer.isBuffer(body) ? body : null);
-		if (!buf || buf.length < 1024) return origSend(body);
 		let ct = String(res.getHeader("Content-Type") || "");
-		if (!ct) {
-			if (isStr) {
-				ct = "text/html; charset=utf-8";
-				res.setHeader("Content-Type", ct);
-			} else {
-				return origSend(body);
-			}
+		if (!ct && isStr) {
+			ct = "text/html; charset=utf-8";
+			res.setHeader("Content-Type", ct);
 		}
+		if (ct.startsWith("text/html") && !res.getHeader("Cache-Control")) {
+			res.setHeader("Cache-Control", "no-store");
+		}
+		if (!ae.includes("gzip")) return origSend(body);
+		const buf = isStr ? Buffer.from(body) : (Buffer.isBuffer(body) ? body : null);
+		if (!buf || buf.length < 1024 || !ct) return origSend(body);
 		if (!/^(text\/|application\/(json|javascript|manifest\+json)|image\/svg)/.test(ct)) {
 			return origSend(body);
 		}
