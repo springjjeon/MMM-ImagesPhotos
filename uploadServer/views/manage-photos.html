@@ -640,7 +640,7 @@
             background: rgba(0, 0, 0, 0.72);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
-            z-index: 2500;
+            z-index: 2600;
             display: none;
             align-items: flex-end;
             justify-content: center;
@@ -765,6 +765,137 @@
             font-weight: 800;
             cursor: pointer;
         }
+
+        /* Outlier Audit Modal */
+        .audit-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            z-index: 2200;
+            display: none;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        @media (min-width: 600px) {
+            .audit-backdrop { align-items: center; padding: 20px; }
+        }
+        .audit-sheet {
+            width: 100%;
+            max-width: 640px;
+            max-height: 88vh;
+            background: var(--surface);
+            color: var(--text);
+            border-radius: 20px 20px 0 0;
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.38);
+        }
+        @media (min-width: 600px) {
+            .audit-sheet { border-radius: 20px; }
+        }
+        .audit-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 10px 16px;
+            border-bottom: 1px solid var(--border);
+            background: var(--surface-alt);
+            flex-wrap: wrap;
+        }
+        .audit-list {
+            padding: 12px 14px calc(16px + env(safe-area-inset-bottom));
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            flex: 1;
+        }
+        .audit-card {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+        .audit-card-top {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .audit-photo-thumb {
+            width: 72px;
+            height: 72px;
+            border-radius: 10px;
+            object-fit: cover;
+            background: #111;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .audit-face-thumb {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2.5px solid #f08c00;
+            background: #111;
+            flex-shrink: 0;
+        }
+        .audit-card-info { min-width: 0; flex: 1; }
+        .audit-reason-badge {
+            display: inline-block;
+            font-size: 11.5px;
+            font-weight: 800;
+            padding: 3px 9px;
+            border-radius: 999px;
+            margin-bottom: 4px;
+        }
+        .audit-reason-badge.is-other {
+            background: rgba(112, 72, 232, 0.16);
+            color: #7048e8;
+        }
+        [data-theme="dark"] .audit-reason-badge.is-other { color: #b197fc; }
+        .audit-reason-badge.is-low {
+            background: rgba(240, 140, 0, 0.16);
+            color: #d9480f;
+        }
+        [data-theme="dark"] .audit-reason-badge.is-low { color: #ffc078; }
+        .audit-file-lbl {
+            font-size: 12.5px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .audit-score-lbl {
+            font-size: 11.5px;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+        .audit-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .audit-btn {
+            padding: 7px 11px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .audit-btn.primary { background: #7048e8; color: #fff; border-color: #7048e8; }
+        .audit-btn.ok { background: #2b8a3e; color: #fff; border-color: #2b8a3e; }
+        .audit-btn.danger { background: rgba(224, 49, 49, 0.12); color: var(--danger); border-color: rgba(224, 49, 49, 0.35); }
 
         /* Toast */
         #cast-toast {
@@ -910,6 +1041,27 @@
         </div>
     </div>
 
+    <!-- Outlier Audit Modal -->
+    <div id="audit-modal" class="audit-backdrop" onclick="if (event.target === this) closeAuditModal()">
+        <div class="audit-sheet" onclick="event.stopPropagation()">
+            <div class="picker-header">
+                <div class="picker-title-wrap">
+                    <div class="picker-title">🔍 오분류 의심 사진 점검</div>
+                    <div class="picker-sub" id="audit-summary-sub">유사도가 낮거나 다른 가족과 더 닮은 얼굴을 찾아냅니다</div>
+                </div>
+                <button type="button" class="picker-close" onclick="closeAuditModal()">&times;</button>
+            </div>
+            <div class="audit-toolbar">
+                <div class="pill-group" id="audit-mode-pills">
+                    <button type="button" class="qpill active" data-amode="normal" onclick="loadAuditSuspects('normal')">표준 점검</button>
+                    <button type="button" class="qpill" data-amode="strict" onclick="loadAuditSuspects('strict')">꼼꼼히 점검</button>
+                </div>
+                <span id="audit-count-lbl" style="font-size:12px;font-weight:700;color:var(--muted);"></span>
+            </div>
+            <div id="audit-list" class="audit-list"></div>
+        </div>
+    </div>
+
     <!-- Visual Person Picker Modal -->
     <div id="person-picker-modal" class="picker-backdrop" onclick="if (event.target === this) closePersonPicker()">
         <div class="picker-sheet" onclick="event.stopPropagation()">
@@ -943,6 +1095,7 @@
         let pickerContext = null;
         let pickerPeopleCache = [];
         let fsCurrentFaces = [];
+        let auditCurrentMode = 'normal';
         let activeQuickFilter = 'all';
         let selectMode = false;
         let selectedSet = new Set();
@@ -1512,6 +1665,11 @@
                         showToast(`✅ "${data.person.displayName}"(으)로 변경했습니다.`);
                     }
                     loadFullscreenFaceChips(ctx.relPath);
+                    if (ctx.auditCardId) {
+                        const ac = document.getElementById(ctx.auditCardId);
+                        if (ac) ac.remove();
+                        updateAuditRemainingCount();
+                    }
                     // If currently inside the old person's album and we moved/removed it, remove card smoothly
                     if (CURRENT_PERSON_ID && ctx.currentPersonId === CURRENT_PERSON_ID && targetPersonId !== CURRENT_PERSON_ID) {
                         const card = getAllCards().find((c) => c.dataset.rel === ctx.relPath);
@@ -1561,6 +1719,141 @@
             }
             pickerContext = { mode: 'batch', fromPersonId: CURRENT_PERSON_ID, relPaths, currentPersonId: CURRENT_PERSON_ID };
             await submitPickerSelection('__remove__', '', true);
+        }
+
+        // --- Outlier Audit Modal (Re-verify already-classified photos) ---
+        function openAuditModal() {
+            if (!CURRENT_PERSON_ID) return;
+            document.getElementById('audit-modal').style.display = 'flex';
+            loadAuditSuspects(auditCurrentMode || 'normal');
+        }
+
+        function closeAuditModal() {
+            document.getElementById('audit-modal').style.display = 'none';
+        }
+
+        function updateAuditRemainingCount() {
+            const listEl = document.getElementById('audit-list');
+            const cntEl = document.getElementById('audit-count-lbl');
+            if (!listEl) return;
+            const remaining = listEl.querySelectorAll('.audit-card').length;
+            if (cntEl) cntEl.textContent = `남은 의심 항목 ${remaining}건`;
+            if (remaining === 0) {
+                listEl.innerHTML = '<div style="text-align:center;padding:28px 12px;color:var(--muted);font-size:14px;font-weight:700;">✅ 확인이 필요한 의심 사진이 없습니다!</div>';
+            }
+        }
+
+        async function loadAuditSuspects(mode) {
+            auditCurrentMode = mode || 'normal';
+            document.querySelectorAll('#audit-mode-pills .qpill').forEach((b) => {
+                b.classList.toggle('active', b.dataset.amode === auditCurrentMode);
+            });
+            const listEl = document.getElementById('audit-list');
+            const subEl = document.getElementById('audit-summary-sub');
+            const cntEl = document.getElementById('audit-count-lbl');
+            listEl.innerHTML = '<div style="text-align:center;padding:28px 12px;color:var(--muted);">🔍 전체 얼굴 벡터를 검증하는 중...</div>';
+            if (cntEl) cntEl.textContent = '';
+
+            try {
+                const res = await fetch(`/manage/api/people/audit?personId=${encodeURIComponent(CURRENT_PERSON_ID)}&mode=${encodeURIComponent(auditCurrentMode)}`);
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '점검 실패');
+
+                if (subEl) {
+                    subEl.textContent = `미확인 얼굴 ${data.totalChecked}개 점검 완료 · 의심 ${data.totalSuspects}건 발견`;
+                }
+                const suspects = Array.isArray(data.suspects) ? data.suspects : [];
+                if (cntEl) cntEl.textContent = `남은 의심 항목 ${suspects.length}건`;
+                if (suspects.length === 0) {
+                    listEl.innerHTML = '<div style="text-align:center;padding:28px 12px;color:var(--muted);font-size:14px;font-weight:700;">✅ 오분류로 의심되는 사진이 없습니다!</div>';
+                    return;
+                }
+
+                listEl.innerHTML = suspects.map((s, idx) => {
+                    const cardId = `audit-card-${idx}`;
+                    const fileName = (s.relPath || '').split('/').pop();
+                    const safeRel = (s.relPath || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const safeFid = (s.faceId || '').replace(/'/g, "\\'");
+                    const safeThumb = (s.faceThumbUrl || '').replace(/'/g, "\\'");
+                    const selfPct = Math.round((s.selfScore || 0) * 100);
+                    const sugPct = s.suggestedScore ? Math.round(s.suggestedScore * 100) : 0;
+                    const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const badgeHtml = s.reason === 'other_match' && s.suggestedName
+                        ? `<span class="audit-reason-badge is-other">💡 ${esc(s.suggestedName)}일 가능성 (${sugPct}% vs ${selfPct}%)</span>`
+                        : `<span class="audit-reason-badge is-low">⚠️ 유사도 낮음 (${selfPct}%)</span>`;
+                    const sugBtn = s.suggestedPersonId && s.suggestedName
+                        ? `<button type="button" class="audit-btn primary" onclick="auditQuickAction('${cardId}', '${safeRel}', '${safeFid}', '${s.suggestedPersonId.replace(/'/g, "\\'")}', '${esc(s.suggestedName).replace(/'/g, "\\'")}')">➡️ ${esc(s.suggestedName)}(으)로 이동</button>`
+                        : '';
+                    return `
+                        <div class="audit-card" id="${cardId}">
+                            <div class="audit-card-top">
+                                <img src="${s.photoThumbUrl}" class="audit-photo-thumb" alt="" loading="lazy" onclick="window.open('${s.photoFullUrl}', '_blank')" title="원본 사진 새 창으로 보기">
+                                <img src="${s.faceThumbUrl}" class="audit-face-thumb" alt="" loading="lazy">
+                                <div class="audit-card-info">
+                                    ${badgeHtml}
+                                    <div class="audit-file-lbl" title="${esc(s.relPath)}">${esc(fileName)}</div>
+                                    <div class="audit-score-lbl">${esc(s.relPath.includes('/') ? s.relPath.substring(0, s.relPath.lastIndexOf('/')) : '')}</div>
+                                </div>
+                            </div>
+                            <div class="audit-actions">
+                                ${sugBtn}
+                                <button type="button" class="audit-btn ok" onclick="auditVerifyFace('${cardId}', '${safeRel}', '${safeFid}')">✅ 맞음</button>
+                                <button type="button" class="audit-btn" onclick="openPickerFromAudit('${cardId}', '${safeRel}', '${safeFid}', '${safeThumb}')">👤 다른 인물</button>
+                                <button type="button" class="audit-btn danger" onclick="auditQuickAction('${cardId}', '${safeRel}', '${safeFid}', '__remove__', '')">🚫 제외</button>
+                            </div>
+                        </div>`;
+                }).join('');
+            } catch (err) {
+                listEl.innerHTML = `<div style="text-align:center;padding:24px;color:var(--danger);">❌ ${err.message}</div>`;
+            }
+        }
+
+        async function auditVerifyFace(cardId, relPath, faceId) {
+            try {
+                const res = await fetch('/manage/api/people/verify-face', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ relPath, faceId })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '실패');
+                const el = document.getElementById(cardId);
+                if (el) el.remove();
+                updateAuditRemainingCount();
+                showToast('✅ 정상 분류로 확인했습니다.');
+            } catch (err) {
+                showToast(`❌ 실패: ${err.message}`);
+            }
+        }
+
+        async function auditQuickAction(cardId, relPath, faceId, targetPersonId, targetName) {
+            try {
+                const res = await fetch('/manage/api/people/reassign-face', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ relPath, faceId, targetPersonId })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || '실패');
+                const el = document.getElementById(cardId);
+                if (el) el.remove();
+                updateAuditRemainingCount();
+                const gridCard = getAllCards().find((c) => c.dataset.rel === relPath);
+                if (gridCard) {
+                    gridCard.remove();
+                    applyClientFilter();
+                }
+                showToast(targetPersonId === '__remove__' ? '🚫 인물 앨범에서 제외했습니다.' : `➡️ "${targetName || (data.person && data.person.displayName)}"(으)로 이동했습니다.`);
+            } catch (err) {
+                showToast(`❌ 실패: ${err.message}`);
+            }
+        }
+
+        async function openPickerFromAudit(cardId, relPath, faceId, thumbUrl) {
+            await openPersonPickerForFace(relPath, faceId, CURRENT_PERSON_ID, thumbUrl);
+            if (pickerContext) {
+                pickerContext.auditCardId = cardId;
+            }
         }
 
         async function playPersonOnFrame(personId) {
@@ -1714,6 +2007,10 @@
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && document.getElementById('person-picker-modal').style.display === 'flex') {
                 closePersonPicker();
+                return;
+            }
+            if (e.key === 'Escape' && document.getElementById('audit-modal').style.display === 'flex') {
+                closeAuditModal();
                 return;
             }
             const overlay = document.getElementById('fullscreen-overlay');

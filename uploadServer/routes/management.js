@@ -252,6 +252,7 @@ function createManagementRouter(uploadDir) {
 						<div class="person-banner-sub">인식된 사진 ${totalCount}장${person.hidden ? " · 숨김 상태" : ""}</div>
 						<div class="person-banner-actions">
 							<button type="button" class="batch-btn info-btn" onclick="playPersonOnFrame('${escapeHtml(person.id)}')">📺 이 인물만 액자 재생</button>
+							<button type="button" class="batch-btn" style="background:#0ca678;" onclick="openAuditModal()">🔍 오분류 점검</button>
 							<button type="button" class="batch-btn show-all-btn" onclick="renameCurrentPerson()">✏️ 이름 변경</button>
 							<button type="button" class="batch-btn" style="background:#7048e8;" onclick="openPersonPickerForMerge()">🔀 다른 인물에 합치기</button>
 							<button type="button" class="batch-btn hide-all-btn" onclick="toggleHideCurrentPerson()">${person.hidden ? "👁️ 인물 보이기" : "🙈 인물 숨기기"}</button>
@@ -692,6 +693,26 @@ function createManagementRouter(uploadDir) {
 			notifyMagicMirrorRefresh(() => {
 				res.json({ ok: true, ...result });
 			});
+		} catch (err) {
+			res.status(400).json({ ok: false, error: err.message });
+		}
+	});
+
+	router.get("/api/people/audit", (req, res) => {
+		const personId = (req.query.personId || "").toString().trim();
+		const strict = req.query.mode === "strict";
+		const maxSim = strict ? 0.45 : 0.41;
+		peopleUtils.auditPersonOutliers(personId, { maxSim, limit: 80 }, (err, data) => {
+			if (err) return res.status(400).json({ ok: false, error: err.message });
+			res.json(data);
+		});
+	});
+
+	router.post("/api/people/verify-face", (req, res) => {
+		const { relPath, faceId } = req.body || {};
+		try {
+			const result = peopleUtils.verifyFace(relPath, faceId);
+			res.json({ ok: true, ...result });
 		} catch (err) {
 			res.status(400).json({ ok: false, error: err.message });
 		}

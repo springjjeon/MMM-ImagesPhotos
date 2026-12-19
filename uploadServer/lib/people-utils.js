@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const { notifyMagicMirrorRefresh } = require("./process-utils");
 
 const MODULE_ROOT = path.join(__dirname, "..", "..");
@@ -304,6 +304,7 @@ function reassignFace(relPath, faceId, targetPersonId, newPersonName) {
 
 	face.personId = finalPid;
 	face.manual = true;
+	face.verified = true;
 	recomputeCounts(idx);
 	savePeopleIndex(idx);
 
@@ -385,6 +386,55 @@ function batchReassignPersonPhotos(fromPersonId, relPaths, targetPersonId, newPe
 	};
 }
 
+function verifyFace(relPath, faceId) {
+	const normalized = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+	const idx = loadPeopleIndex();
+	const photo = idx.photos && idx.photos[normalized];
+	if (!photo || !Array.isArray(photo.faces)) {
+		throw new Error("사진 얼굴 정보를 찾을 수 없습니다.");
+	}
+	const face = photo.faces.find((f) => f.faceId === faceId);
+	if (!face) {
+		throw new Error("해당 얼굴을 찾을 수 없습니다.");
+	}
+	face.verified = true;
+	face.manual = true;
+	savePeopleIndex(idx);
+	return { faceId, verified: true };
+}
+
+function auditPersonOutliers(personId, options, callback) {
+	if (!personId) return callback(new Error("personId가 필요합니다."));
+	const maxSim = typeof options.maxSim === "number" ? options.maxSim : 0.41;
+	const limit = typeof options.limit === "number" ? options.limit : 80;
+	execFile(
+		"python3",
+		[SCAN_SCRIPT, "audit", String(personId), "--max-sim", String(maxSim), "--limit", String(limit)],
+		{ timeout: 15000, maxBuffer: 4 * 1024 * 1024 },
+		(err, stdout, stderr) => {
+			if (err) {
+				return callback(new Error(stderr ? stderr.trim() : err.message));
+			}
+			try {
+				const parsed = JSON.parse(stdout);
+				if (!parsed.ok) return callback(new Error(parsed.error || "점검 실패"));
+				const suspects = (parsed.suspects || []).map((s) => {
+					const enc = String(s.relPath || "").split("/").map(encodeURIComponent).join("/");
+					return {
+						...s,
+						photoThumbUrl: `/thumb/${enc}`,
+						photoFullUrl: `/uploads/${enc}`,
+						faceThumbUrl: s.faceId ? `/face-thumb/${encodeURIComponent(s.faceId)}.jpg` : ""
+					};
+				});
+				callback(null, { ...parsed, suspects });
+			} catch (parseErr) {
+				callback(new Error(`점검 결과 파싱 실패: ${parseErr.message}`));
+			}
+		}
+	);
+}
+
 function triggerBackgroundScan(options = {}) {
 	const mode = options.mode || "incremental";
 	if (activeScanProc) {
@@ -446,5 +496,7 @@ module.exports = {
 	mergePeople,
 	reassignFace,
 	batchReassignPersonPhotos,
+	verifyFace,
+	auditPersonOutliers,
 	triggerBackgroundScan
 };

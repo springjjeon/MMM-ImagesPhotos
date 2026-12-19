@@ -786,6 +786,120 @@ def cmd_recluster(threshold=0.45):
     }, ensure_ascii=False))
 
 
+def cmd_audit(person_id, max_sim=0.44, limit=60):
+    """
+    Re-verify faces currently assigned to person_id and surface potential
+    misclassifications (low self-similarity outliers or faces closer to another named person).
+    Skips faces explicitly marked verified=True by the user.
+    """
+    index_data = load_index()
+    emb_map = load_embeddings()
+
+    if person_id not in index_data["people"]:
+        print(json.dumps({"ok": False, "error": "인물을 찾을 수 없습니다."}, ensure_ascii=False))
+        return
+
+    centroids, exemplars = build_person_centroids(index_data, emb_map)
+    self_centroid = centroids.get(person_id)
+    self_ex = exemplars.get(person_id)
+    if self_centroid is None:
+        print(json.dumps({"ok": True, "personId": person_id, "totalChecked": 0, "suspects": []}, ensure_ascii=False))
+        return
+
+    # Build comparison set of other named (non-hidden) people
+    other_named = {
+        pid: pinfo for pid, pinfo in index_data["people"].items()
+        if pid != person_id and not pinfo.get("hidden") and pinfo.get("name") and str(pinfo.get("name")).strip()
+        and pid in centroids
+    }
+
+    suspects = []
+    total_checked = 0
+
+    for rel_path, photo in index_data["photos"].items():
+        for face in photo.get("faces", []):
+            if face.get("personId") != person_id:
+                continue
+            if face.get("verified"):
+                continue
+            fid = face.get("faceId")
+            vec = emb_map.get(fid)
+            if vec is None:
+                continue
+
+            total_checked += 1
+            csim = float(np.dot(vec, self_centroid))
+            if self_ex is not None and len(self_ex) > 0:
+                sims = self_ex @ vec
+                # Exclude exact self-match (~0.999) when computing exemplar support
+                non_self = sims[sims < 0.995]
+                if len(non_self) > 0:
+                    k = min(3, len(non_self))
+                    top3 = float(np.mean(np.partition(non_self, -k)[-k:]))
+                    top1 = float(np.max(non_self))
+                else:
+                    top3 = csim
+                    top1 = csim
+            else:
+                top3 = csim
+                top1 = csim
+
+            self_score = 0.55 * csim + 0.45 * top3
+
+            # Check similarity to all other named people
+            best_other_pid = None
+            best_other_name = ""
+            best_other_score = -1.0
+            for opid, opinfo in other_named.items():
+                oc = float(np.dot(vec, centroids[opid]))
+                oex = exemplars.get(opid)
+                if oex is not None and len(oex) > 0:
+                    osims = oex @ vec
+                    ok = min(3, len(osims))
+                    otop3 = float(np.mean(np.partition(osims, -ok)[-ok:]))
+                else:
+                    otop3 = oc
+                oscore = 0.55 * oc + 0.45 * otop3
+                if oscore > best_other_score:
+                    best_other_score = oscore
+                    best_other_pid = opid
+                    best_other_name = str(opinfo.get("name", "")).strip()
+
+            better_other = (
+                best_other_pid is not None
+                and best_other_score >= 0.42
+                and best_other_score > self_score + 0.025
+            )
+            low_self = self_score < max_sim
+
+            if better_other or low_self:
+                reason = "other_match" if better_other else "low_similarity"
+                severity = (best_other_score - self_score + 0.35) if better_other else (max_sim - self_score)
+                suspects.append({
+                    "relPath": rel_path,
+                    "faceId": fid,
+                    "box": face.get("box"),
+                    "quality": face.get("quality", 0.5),
+                    "selfScore": round(self_score, 3),
+                    "centroidSim": round(csim, 3),
+                    "top1Sim": round(top1, 3),
+                    "reason": reason,
+                    "severity": round(severity, 4),
+                    "suggestedPersonId": best_other_pid if better_other else None,
+                    "suggestedName": best_other_name if better_other else "",
+                    "suggestedScore": round(best_other_score, 3) if better_other else None,
+                })
+
+    suspects.sort(key=lambda s: s["severity"], reverse=True)
+    print(json.dumps({
+        "ok": True,
+        "personId": person_id,
+        "totalChecked": total_checked,
+        "totalSuspects": len(suspects),
+        "suspects": suspects[:limit],
+    }, ensure_ascii=False))
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -801,6 +915,11 @@ def main():
     p_re = sub.add_parser("recluster")
     p_re.add_argument("--threshold", type=float, default=0.45)
 
+    p_au = sub.add_parser("audit")
+    p_au.add_argument("person_id")
+    p_au.add_argument("--max-sim", type=float, default=0.44)
+    p_au.add_argument("--limit", type=int, default=60)
+
     args = parser.parse_args()
 
     # Lower CPU priority so MagicMirror slideshow stays silky smooth
@@ -808,6 +927,11 @@ def main():
         os.nice(12)
     except OSError:
         pass
+
+    # Read-only audit does not need exclusive write lock
+    if args.cmd == "audit":
+        cmd_audit(args.person_id, max_sim=args.max_sim, limit=args.limit)
+        return
 
     os.makedirs(CACHE_DIR, exist_ok=True)
     with open(LOCK_PATH, "w") as lock_f:
