@@ -11,6 +11,10 @@ const FACE_THUMBS_DIR = path.join(CACHE_DIR, "face-thumbs");
 const SCAN_SCRIPT = path.join(MODULE_ROOT, "faceDetection", "people_scan.py");
 
 let activeScanProc = null;
+let cachedIndex = null;
+let cachedIndexMtimeMs = 0;
+let cachedSummaryBase = null;
+let cachedSummaryMtimeMs = 0;
 
 function defaultIndex() {
 	return {
@@ -25,17 +29,27 @@ function defaultIndex() {
 function loadPeopleIndex() {
 	try {
 		if (fs.existsSync(PEOPLE_INDEX_FILE)) {
+			const st = fs.statSync(PEOPLE_INDEX_FILE);
+			if (cachedIndex && st.mtimeMs === cachedIndexMtimeMs) {
+				return cachedIndex;
+			}
 			const parsed = JSON.parse(fs.readFileSync(PEOPLE_INDEX_FILE, "utf8"));
 			if (parsed && typeof parsed === "object") {
 				parsed.people = parsed.people || {};
 				parsed.photos = parsed.photos || {};
 				parsed.scanStatus = parsed.scanStatus || {};
+				cachedIndex = parsed;
+				cachedIndexMtimeMs = st.mtimeMs;
+				cachedSummaryBase = null;
 				return parsed;
 			}
 		}
 	} catch (err) {
 		console.warn(`[people-utils] Failed to load people index: ${err.message}`);
 	}
+	cachedIndex = null;
+	cachedIndexMtimeMs = 0;
+	cachedSummaryBase = null;
 	return defaultIndex();
 }
 
@@ -45,6 +59,14 @@ function savePeopleIndex(indexData) {
 	const tmp = `${PEOPLE_INDEX_FILE}.tmp.${process.pid}`;
 	fs.writeFileSync(tmp, JSON.stringify(indexData), "utf8");
 	fs.renameSync(tmp, PEOPLE_INDEX_FILE);
+	try {
+		cachedIndex = indexData;
+		cachedIndexMtimeMs = fs.statSync(PEOPLE_INDEX_FILE).mtimeMs;
+	} catch (_) {
+		cachedIndex = null;
+		cachedIndexMtimeMs = 0;
+	}
+	cachedSummaryBase = null;
 }
 
 function readScanProgress() {
@@ -129,21 +151,25 @@ function sortPeopleList(list) {
 function getPeopleSummary() {
 	const idx = loadPeopleIndex();
 	const progress = readScanProgress();
+	if (cachedSummaryBase && cachedSummaryMtimeMs === cachedIndexMtimeMs) {
+		return { ...cachedSummaryBase, progress };
+	}
 	const allCards = Object.values(idx.people || {}).map(formatPersonCard);
 
 	const main = sortPeopleList(allCards.filter((p) => !p.hidden && (p.photoCount >= 2 || p.name)));
 	const singletons = sortPeopleList(allCards.filter((p) => !p.hidden && p.photoCount < 2 && !p.name));
 	const hidden = sortPeopleList(allCards.filter((p) => p.hidden));
 
-	return {
+	cachedSummaryBase = {
 		people: main,
 		singletons,
 		hidden,
 		namedCount: allCards.filter((p) => !p.hidden && p.name).length,
 		totalPeople: allCards.filter((p) => !p.hidden).length,
-		scanStatus: idx.scanStatus || {},
-		progress
+		scanStatus: idx.scanStatus || {}
 	};
+	cachedSummaryMtimeMs = cachedIndexMtimeMs;
+	return { ...cachedSummaryBase, progress };
 }
 
 function getPersonById(personId) {

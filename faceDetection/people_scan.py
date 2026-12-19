@@ -19,8 +19,17 @@ import json
 import os
 import sys
 import time
-import cv2
 import numpy as np
+
+cv2 = None
+
+
+def ensure_cv2():
+    global cv2
+    if cv2 is None:
+        import cv2 as _cv2
+        cv2 = _cv2
+    return cv2
 
 MODULE_ROOT = "/home/pi/MagicMirror/modules/MMM-ImagesPhotos"
 UPLOADS_DIR = os.path.join(MODULE_ROOT, "uploads")
@@ -146,6 +155,7 @@ def next_person_id(people_dict):
 
 
 def create_models():
+    ensure_cv2()
     if not os.path.isfile(YUNET_MODEL):
         raise FileNotFoundError(f"Missing YuNet model: {YUNET_MODEL}")
     if not os.path.isfile(SFACE_MODEL):
@@ -164,6 +174,7 @@ def create_models():
 
 def save_face_thumbnail(image, box, face_id):
     """Save a nicely padded 160x160 square portrait crop for circular avatar UI."""
+    ensure_cv2()
     os.makedirs(THUMBS_DIR, exist_ok=True)
     h, w = image.shape[:2]
     x, y, bw, bh = box
@@ -202,6 +213,7 @@ def save_face_thumbnail(image, box, face_id):
 
 def compute_face_quality(row, aligned_crop, orig_w, orig_h):
     """Score face quality (0..1) combining detection confidence, size, frontality, and sharpness."""
+    ensure_cv2()
     score = float(row[14])
     bw = max(1.0, float(row[2]))
     bh = max(1.0, float(row[3]))
@@ -227,6 +239,7 @@ def compute_face_quality(row, aligned_crop, orig_w, orig_h):
 
 
 def extract_faces_for_photo(rel_path, abs_path, detector, recognizer, max_dim=1280):
+    ensure_cv2()
     img = cv2.imread(abs_path)
     if img is None:
         return [], {}

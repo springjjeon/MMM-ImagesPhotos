@@ -39,31 +39,60 @@ function readCpuTempC() {
 	}
 }
 
+const sysProbeCache = {
+	screenStatus: { value: "unknown", at: 0, ttl: 20000 },
+	disk: { value: null, at: 0, ttl: 30000 },
+	thumbCount: { value: 0, at: 0, ttl: 20000 },
+	visibleFolders: { value: null, at: 0, ttl: 20000 }
+};
+
 function countThumbCache() {
+	const now = Date.now();
+	if (sysProbeCache.thumbCount.at > 0 && now - sysProbeCache.thumbCount.at < sysProbeCache.thumbCount.ttl) {
+		return sysProbeCache.thumbCount.value;
+	}
 	try {
-		if (!fs.existsSync(THUMB_DIR)) return 0;
-		return fs.readdirSync(THUMB_DIR).filter((f) => f.endsWith(".jpg")).length;
+		const count = fs.existsSync(THUMB_DIR)
+			? fs.readdirSync(THUMB_DIR).filter((f) => f.endsWith(".jpg")).length
+			: 0;
+		sysProbeCache.thumbCount.value = count;
+		sysProbeCache.thumbCount.at = now;
+		return count;
 	} catch (_) {
-		return 0;
+		return sysProbeCache.thumbCount.value || 0;
 	}
 }
 
 function readDiskUsage(callback) {
+	const now = Date.now();
+	if (sysProbeCache.disk.at > 0 && now - sysProbeCache.disk.at < sysProbeCache.disk.ttl) {
+		return callback(sysProbeCache.disk.value);
+	}
 	exec("df -BG --output=size,used,avail,pcent / | tail -n 1", { timeout: 3000 }, (err, stdout) => {
-		if (err || !stdout) return callback(null);
+		if (err || !stdout) return callback(sysProbeCache.disk.value);
 		const parts = stdout.trim().split(/\s+/);
 		if (parts.length >= 4) {
-			return callback({ total: parts[0], used: parts[1], avail: parts[2], percent: parts[3] });
+			const val = { total: parts[0], used: parts[1], avail: parts[2], percent: parts[3] };
+			sysProbeCache.disk.value = val;
+			sysProbeCache.disk.at = Date.now();
+			return callback(val);
 		}
-		callback(null);
+		callback(sysProbeCache.disk.value);
 	});
 }
 
 function readScreenStatus(callback) {
+	const now = Date.now();
+	if (sysProbeCache.screenStatus.at > 0 && now - sysProbeCache.screenStatus.at < sysProbeCache.screenStatus.ttl) {
+		return callback(sysProbeCache.screenStatus.value);
+	}
 	execFile("/home/pi/ddc.sh", ["status"], { timeout: 4000 }, (err, stdout) => {
-		if (err) return callback("unknown");
+		if (err) return callback(sysProbeCache.screenStatus.value || "unknown");
 		const status = (stdout || "").trim().toLowerCase();
-		callback(status === "on" || status === "off" ? status : "unknown");
+		const resolved = status === "on" || status === "off" ? status : "unknown";
+		sysProbeCache.screenStatus.value = resolved;
+		sysProbeCache.screenStatus.at = Date.now();
+		callback(resolved);
 	});
 }
 
@@ -232,9 +261,7 @@ function createManagementRouter(uploadDir) {
 			}
 			const personPaths = peopleUtils.getPhotoRelPathsForPerson(personId);
 			displayName = `👤 ${person.displayName}`;
-			const allPersonMedia = fileUtils
-				.getAllMediaFiles(uploadDir, { mode: "all", sortBy, query: queryText })
-				.filter((f) => personPaths.has(f.relPath));
+			const allPersonMedia = fileUtils.getMediaFilesByRelPaths(uploadDir, personPaths, { sortBy, query: queryText });
 
 			// Build year timeline counts across all of this person's photos
 			const yearCounts = new Map();
@@ -875,17 +902,24 @@ function createManagementRouter(uploadDir) {
 
 	// --- Remote Control & System Health APIs ---
 	router.get("/api/system-status", async (req, res) => {
-		const allDirs = await fileUtils.getDirectories(uploadDir);
-		const visibleFolders = allDirs
-			.map((d) => d.split(path.sep).join("/"))
-			.filter((d) => !d.split("/").some((seg) => seg.startsWith("!")))
-			.sort();
+		const now = Date.now();
+		let visibleFolders = sysProbeCache.visibleFolders.value;
+		if (!visibleFolders || now - sysProbeCache.visibleFolders.at >= sysProbeCache.visibleFolders.ttl) {
+			const allDirs = await fileUtils.getDirectories(uploadDir);
+			visibleFolders = allDirs
+				.map((d) => d.split(path.sep).join("/"))
+				.filter((d) => !d.split("/").some((seg) => seg.startsWith("!")))
+				.sort();
+			sysProbeCache.visibleFolders.value = visibleFolders;
+			sysProbeCache.visibleFolders.at = now;
+		}
 		const totalMemMB = Math.round(os.totalmem() / 1024 / 1024);
 		const freeMemMB = Math.round(os.freemem() / 1024 / 1024);
 		const usedMemMB = totalMemMB - freeMemMB;
 		const cpuTempC = readCpuTempC();
 		const favSet = fileUtils.loadFavorites();
 		const thumbCacheCount = countThumbCache();
+		const pSummaryObj = peopleUtils.getPeopleSummary();
 
 		readDiskUsage((disk) => {
 			isMagicMirrorRunning((mmRunning) => {
@@ -907,11 +941,13 @@ function createManagementRouter(uploadDir) {
 								favoriteCount: favSet.size,
 								thumbCacheCount,
 								visibleFolders,
-								peopleList: peopleUtils.getPeopleSummary().people.slice(0, 40),
-								peopleSummary: (() => {
-									const s = peopleUtils.getPeopleSummary();
-									return { totalPeople: s.totalPeople, namedCount: s.namedCount, mainCount: s.people.length, scanning: Boolean(s.progress && s.progress.running) };
-								})(),
+								peopleList: pSummaryObj.people.slice(0, 40),
+								peopleSummary: {
+									totalPeople: pSummaryObj.totalPeople,
+									namedCount: pSummaryObj.namedCount,
+									mainCount: pSummaryObj.people.length,
+									scanning: Boolean(pSummaryObj.progress && pSummaryObj.progress.running)
+								},
 								mm: mmStatus,
 								videoQueue: videoQueue.getStatus()
 							});
@@ -936,15 +972,21 @@ function createManagementRouter(uploadDir) {
 		const action = req.body && req.body.action;
 		const relPath = req.body && req.body.relPath;
 		if (action === "screen-on") {
+			sysProbeCache.screenStatus.at = 0;
 			execFile("/home/pi/screenOn.sh", [], { timeout: 15000 }, (err) => {
 				if (err) return res.status(500).json({ ok: false, error: err.message });
+				sysProbeCache.screenStatus.value = "on";
+				sysProbeCache.screenStatus.at = Date.now();
 				return res.json({ ok: true, action });
 			});
 			return;
 		}
 		if (action === "screen-off") {
+			sysProbeCache.screenStatus.at = 0;
 			execFile("/home/pi/screenOff.sh", [], { timeout: 15000 }, (err) => {
 				if (err) return res.status(500).json({ ok: false, error: err.message });
+				sysProbeCache.screenStatus.value = "off";
+				sysProbeCache.screenStatus.at = Date.now();
 				return res.json({ ok: true, action });
 			});
 			return;

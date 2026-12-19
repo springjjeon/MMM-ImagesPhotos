@@ -318,8 +318,8 @@ module.exports = NodeHelper.create({
 		return this.peopleIndex;
 	},
 
-	getPeopleInfoForPhoto(relPath, photoDate = null) {
-		const idx = this.refreshPeopleIndexIfChanged();
+	getPeopleInfoForPhoto(relPath, photoDate = null, skipStatCheck = false) {
+		const idx = skipStatCheck ? this.peopleIndex : this.refreshPeopleIndexIfChanged();
 		const normalized = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
 		const photo = idx.photos && idx.photos[normalized];
 		if (!photo || !Array.isArray(photo.faces) || photo.faces.length === 0) {
@@ -866,7 +866,15 @@ module.exports = NodeHelper.create({
 		if (!isVideo && this.config[id].showExif) {
 			if (mediaType === "image/jpeg" || mediaType === "image/jpg" || mediaType === "image/tiff") {
 				try {
-					const fileBuffer = fs.readFileSync(imagePath);
+					const stExif = fs.statSync(imagePath);
+					const readLen = Math.min(stExif.size, 65536);
+					const fd = fs.openSync(imagePath, "r");
+					const fileBuffer = Buffer.alloc(readLen);
+					try {
+						fs.readSync(fd, fileBuffer, 0, readLen, 0);
+					} finally {
+						fs.closeSync(fd);
+					}
 					const parser = exifParser.create(fileBuffer);
 					photoObject.exif = parser.parse();
 
@@ -951,7 +959,7 @@ module.exports = NodeHelper.create({
 
 		this.expressApp.use(
 			`/MMM-ImagesPhotos/photo/${id}`,
-			express.static(self.path_images[id])
+			express.static(self.path_images[id], { maxAge: "7d", etag: true })
 		);
 	},
 
@@ -963,6 +971,7 @@ module.exports = NodeHelper.create({
 		let dimUpdated = false;
 		let dateUpdated = false;
 		this.favorites = loadFavoritesSet();
+		this.refreshPeopleIndexIfChanged();
 		const initialPhotos = imgs.map((img) => {
 			const entry = {
 				url: `/MMM-ImagesPhotos/photo/${id}/${img}`,
@@ -1018,7 +1027,7 @@ module.exports = NodeHelper.create({
 				entry.isSameSeason = sm.isSameSeason;
 			}
 			entry.isFavorite = this.favorites.has(img);
-			const pInfo = this.getPeopleInfoForPhoto(img, dc || null);
+			const pInfo = this.getPeopleInfoForPhoto(img, dc || null, true);
 			if (pInfo.personIds.length > 0) entry.personIds = pInfo.personIds;
 			if (pInfo.personNames.length > 0) entry.personNames = pInfo.personNames;
 			if (pInfo.hasBirthday) {

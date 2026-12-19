@@ -2,6 +2,7 @@ const express = require("express");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
+const zlib = require("zlib");
 const QRCode = require("qrcode");
 
 const { getOrCreateThumbnail } = require("./lib/thumb-utils");
@@ -111,7 +112,31 @@ const upload = multer({
 // --- Middleware ---
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
-app.use("/uploads", express.static(uploadDir));
+app.use((req, res, next) => {
+	const ae = String(req.headers["accept-encoding"] || "");
+	if (!ae.includes("gzip")) return next();
+	const origSend = res.send.bind(res);
+	res.send = (body) => {
+		if (res.headersSent || res.getHeader("Content-Encoding")) return origSend(body);
+		const buf = typeof body === "string" ? Buffer.from(body) : (Buffer.isBuffer(body) ? body : null);
+		if (!buf || buf.length < 1024) return origSend(body);
+		const ct = String(res.getHeader("Content-Type") || "");
+		if (ct && !/^(text\/|application\/(json|javascript|manifest\+json)|image\/svg)/.test(ct)) {
+			return origSend(body);
+		}
+		try {
+			const gz = zlib.gzipSync(buf, { level: 6 });
+			res.setHeader("Content-Encoding", "gzip");
+			res.setHeader("Vary", "Accept-Encoding");
+			res.removeHeader("Content-Length");
+			return origSend(gz);
+		} catch (_) {
+			return origSend(body);
+		}
+	};
+	next();
+});
+app.use("/uploads", express.static(uploadDir, { maxAge: "7d", etag: true }));
 
 // --- PWA Manifest & App Icons ---
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">

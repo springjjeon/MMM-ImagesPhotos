@@ -24,11 +24,22 @@ function resolveSafeUploadPath(uploadDir, relPath) {
 	return { fullPath: full, relPath: clean };
 }
 
+let cachedDateCache = {};
+let cachedDateCacheMtimeMs = 0;
+let cachedFavoritesSet = null;
+let cachedFavoritesMtimeMs = 0;
+
 function loadDateCache() {
 	try {
 		if (fs.existsSync(DATE_CACHE_FILE)) {
+			const st = fs.statSync(DATE_CACHE_FILE);
+			if (st.mtimeMs === cachedDateCacheMtimeMs) return cachedDateCache;
 			const parsed = JSON.parse(fs.readFileSync(DATE_CACHE_FILE, "utf8"));
-			if (parsed && typeof parsed === "object") return parsed;
+			if (parsed && typeof parsed === "object") {
+				cachedDateCache = parsed;
+				cachedDateCacheMtimeMs = st.mtimeMs;
+				return parsed;
+			}
 		}
 	} catch (_) {}
 	return {};
@@ -37,8 +48,16 @@ function loadDateCache() {
 function loadFavorites() {
 	try {
 		if (fs.existsSync(FAVORITES_FILE)) {
+			const st = fs.statSync(FAVORITES_FILE);
+			if (cachedFavoritesSet && st.mtimeMs === cachedFavoritesMtimeMs) {
+				return new Set(cachedFavoritesSet);
+			}
 			const parsed = JSON.parse(fs.readFileSync(FAVORITES_FILE, "utf8"));
-			if (Array.isArray(parsed)) return new Set(parsed);
+			if (Array.isArray(parsed)) {
+				cachedFavoritesSet = new Set(parsed);
+				cachedFavoritesMtimeMs = st.mtimeMs;
+				return new Set(cachedFavoritesSet);
+			}
 		}
 	} catch (_) {}
 	return new Set();
@@ -50,6 +69,12 @@ function saveFavorites(favSet) {
 		const tmp = `${FAVORITES_FILE}.tmp`;
 		fs.writeFileSync(tmp, JSON.stringify(Array.from(favSet)), "utf8");
 		fs.renameSync(tmp, FAVORITES_FILE);
+		cachedFavoritesSet = new Set(favSet);
+		try {
+			cachedFavoritesMtimeMs = fs.statSync(FAVORITES_FILE).mtimeMs;
+		} catch (_) {
+			cachedFavoritesMtimeMs = 0;
+		}
 	} catch (err) {
 		console.error("[file-utils] Failed to save favorites:", err.message);
 	}
@@ -336,6 +361,30 @@ function getAllMediaFiles(uploadDir, options = {}) {
 	return sortMediaFiles(collected, sortBy);
 }
 
+function getMediaFilesByRelPaths(uploadDir, relPathsIterable, options = {}) {
+	const { sortBy = "exif_desc", query = "" } = options;
+	const baseRoot = path.resolve(uploadDir);
+	if (!fs.existsSync(baseRoot)) return [];
+
+	const dateCache = loadDateCache();
+	const favSet = loadFavorites();
+	const q = String(query || "").trim().toLowerCase();
+	const collected = [];
+
+	for (const rawRel of relPathsIterable || []) {
+		const safe = resolveSafeUploadPath(baseRoot, rawRel);
+		if (!safe || !fs.existsSync(safe.fullPath)) continue;
+		const item = buildMediaItem(safe.fullPath, baseRoot, dateCache, favSet);
+		if (!item) continue;
+		if (q) {
+			const haystack = `${item.relPath} ${item.dateLabel || ""}`.toLowerCase();
+			if (!haystack.includes(q)) continue;
+		}
+		collected.push(item);
+	}
+	return sortMediaFiles(collected, sortBy);
+}
+
 function togglePhotoByRelPath(uploadDir, relPath, forceHidden = null) {
 	const safe = resolveSafeUploadPath(uploadDir, relPath);
 	if (!safe || !fs.existsSync(safe.fullPath)) return null;
@@ -506,6 +555,8 @@ module.exports = {
 	deleteFolder,
 	getMediaFiles,
 	getAllMediaFiles,
+	getMediaFilesByRelPaths,
+	loadDateCache,
 	togglePhotoVisibility,
 	togglePhotoByRelPath,
 	deletePhoto,
