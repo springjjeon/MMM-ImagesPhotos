@@ -17,6 +17,7 @@ const { render } = require("../lib/view-renderer");
 
 const THUMB_DIR = path.join(__dirname, "..", "..", ".cache", "thumbs");
 const GEOCODE_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "geocode-cache.json");
+const DATE_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "exif-date-cache.json");
 const BRIGHTNESS_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "brightness.json");
 const DISPLAY_STATE_CACHE_FILE = path.join(__dirname, "..", "..", ".cache", "display-state.json");
 
@@ -524,7 +525,13 @@ function createManagementRouter(uploadDir) {
 		}
 
 		if (!meta.dateTime) {
-			const dc = fileUtils.loadDateCache()[safe.relPath];
+			let dc = null;
+			try {
+				if (fs.existsSync(DATE_CACHE_FILE)) {
+					const allDates = JSON.parse(fs.readFileSync(DATE_CACHE_FILE, "utf8"));
+					dc = allDates && allDates[safe.relPath];
+				}
+			} catch (_) {}
 			if (dc && dc.year && dc.month && dc.day) {
 				meta.dateTime = `${dc.year}-${String(dc.month).padStart(2, "0")}-${String(dc.day).padStart(2, "0")}`;
 			} else {

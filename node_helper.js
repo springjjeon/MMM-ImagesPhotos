@@ -612,16 +612,6 @@ module.exports = NodeHelper.create({
 
 		this.expressApp.post("/MMM-ImagesPhotos/api/refresh", (req, res) => {
 			const instances = Array.from(this.activeInstances);
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
-			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
-			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
-			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
-			if (pInfoNow.hasBirthday) {
-				photoEntry.hasBirthday = true;
-				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
-			}
-			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
-
 			instances.forEach((id) => {
 				this.sendSocketNotification("PHOTOS_UPDATED", { id });
 			});
@@ -640,16 +630,6 @@ module.exports = NodeHelper.create({
 			else if (action === "toggle-pause") this.pausedState = !this.pausedState;
 
 			const instances = Array.from(this.activeInstances);
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
-			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
-			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
-			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
-			if (pInfoNow.hasBirthday) {
-				photoEntry.hasBirthday = true;
-				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
-			}
-			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
-
 			instances.forEach((id) => {
 				this.sendSocketNotification("REMOTE_CONTROL", { id, action });
 			});
@@ -675,16 +655,6 @@ module.exports = NodeHelper.create({
 				isFavorite = true;
 			}
 			saveJsonCacheAtomic(FAVORITES_FILE, Array.from(this.favorites));
-
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
-			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
-			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
-			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
-			if (pInfoNow.hasBirthday) {
-				photoEntry.hasBirthday = true;
-				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
-			}
-			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("FAVORITE_UPDATED", { id, path: targetPath, isFavorite });
@@ -823,16 +793,6 @@ module.exports = NodeHelper.create({
 					return res.status(500).json({ ok: false, error: err.message });
 				}
 			}
-
-			const pInfoNow = this.getPeopleInfoForPhoto(normalizedRel, dc || null);
-			if (pInfoNow.personIds.length > 0) photoEntry.personIds = pInfoNow.personIds;
-			if (pInfoNow.personNames.length > 0) photoEntry.personNames = pInfoNow.personNames;
-			if (pInfoNow.personDisplayLabels.length > 0) photoEntry.personDisplayLabels = pInfoNow.personDisplayLabels;
-			if (pInfoNow.hasBirthday) {
-				photoEntry.hasBirthday = true;
-				photoEntry.birthdaySpotlights = pInfoNow.birthdaySpotlights;
-			}
-			if (pInfoNow.familyFaces.length > 0) photoEntry.familyFaces = pInfoNow.familyFaces;
 
 			instances.forEach((id) => {
 				this.sendSocketNotification("PHOTOS_UPDATED", { id });
