@@ -552,8 +552,8 @@
             box-shadow: var(--shadow);
         }
         .person-banner-avatar {
-            width: 72px;
-            height: 72px;
+            width: 88px;
+            height: 88px;
             border-radius: 50%;
             object-fit: cover;
             border: 3px solid var(--primary);
@@ -612,19 +612,19 @@
         .fs-face-chip {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            padding: 4px 10px 4px 4px;
+            gap: 7px;
+            padding: 5px 12px 5px 5px;
             border-radius: 999px;
             border: 1px solid rgba(255, 255, 255, 0.28);
             background: rgba(255, 255, 255, 0.14);
             color: #fff;
-            font-size: 12px;
+            font-size: 13.5px;
             font-weight: 700;
             cursor: pointer;
         }
         .fs-face-chip img {
-            width: 24px;
-            height: 24px;
+            width: 36px;
+            height: 36px;
             border-radius: 50%;
             object-fit: cover;
         }
@@ -681,8 +681,8 @@
         }
         .picker-sheet {
             width: 100%;
-            max-width: 520px;
-            max-height: 82vh;
+            max-width: 620px;
+            max-height: 85vh;
             background: var(--surface);
             color: var(--text);
             border-radius: 20px 20px 0 0;
@@ -703,11 +703,11 @@
             border-bottom: 1px solid var(--border);
         }
         .picker-face-preview {
-            width: 46px;
-            height: 46px;
+            width: 68px;
+            height: 68px;
             border-radius: 50%;
             object-fit: cover;
-            border: 2px solid var(--primary);
+            border: 2.5px solid var(--primary);
             display: none;
             flex-shrink: 0;
         }
@@ -737,23 +737,23 @@
             gap: 6px;
         }
         .picker-grid {
-            padding: 12px 14px;
+            padding: 14px;
             overflow-y: auto;
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-            gap: 10px 8px;
+            grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+            gap: 12px 10px;
             flex: 1;
         }
         .picker-person-btn {
             border: 1.5px solid var(--border);
             background: var(--surface-alt);
             color: var(--text);
-            border-radius: 12px;
-            padding: 8px 4px;
+            border-radius: 14px;
+            padding: 10px 6px;
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 5px;
+            gap: 6px;
             cursor: pointer;
             transition: border-color 0.15s, transform 0.1s;
         }
@@ -763,20 +763,20 @@
             background: rgba(76, 110, 245, 0.12);
         }
         .picker-person-btn img {
-            width: 52px;
-            height: 52px;
+            width: 78px;
+            height: 78px;
             border-radius: 50%;
             object-fit: cover;
         }
         .picker-person-name {
-            font-size: 11.5px;
+            font-size: 13px;
             font-weight: 700;
-            max-width: 70px;
+            max-width: 96px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .picker-person-cnt { font-size: 10.5px; color: var(--muted); }
+        .picker-person-cnt { font-size: 11.5px; color: var(--muted); }
         .picker-footer {
             padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
             border-top: 1px solid var(--border);
@@ -861,8 +861,8 @@
             gap: 10px;
         }
         .audit-photo-thumb {
-            width: 72px;
-            height: 72px;
+            width: 92px;
+            height: 92px;
             border-radius: 10px;
             object-fit: cover;
             background: #111;
@@ -870,8 +870,8 @@
             cursor: pointer;
         }
         .audit-face-thumb {
-            width: 58px;
-            height: 58px;
+            width: 80px;
+            height: 80px;
             border-radius: 50%;
             object-fit: cover;
             border: 2.5px solid #f08c00;
@@ -1736,7 +1736,7 @@
                 const isCur = p.id === curId;
                 const avatar = p.coverThumbUrl
                     ? `<img src="${p.coverThumbUrl}" alt="" loading="lazy">`
-                    : `<div style="width:52px;height:52px;border-radius:50%;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:22px;">👤</div>`;
+                    : `<div style="width:78px;height:78px;border-radius:50%;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:28px;">👤</div>`;
                 const safeName = (p.displayName || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                 return `
                     <button type="button" class="picker-person-btn ${isCur ? 'is-current' : ''}" onclick="submitPickerSelection('${p.id}')">
