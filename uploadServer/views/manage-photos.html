@@ -440,93 +440,136 @@
             cursor: pointer;
         }
 
-        /* Fullscreen Swipe Lightbox */
+        /* Fullscreen Swipe Lightbox (Edge-to-Edge Photo + Floating Collapsible HUD) */
         .fullscreen-overlay {
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.96);
+            background: #000;
             z-index: 2400;
             display: none;
-            flex-direction: column;
-            justify-content: space-between;
             user-select: none;
+            overflow: hidden;
         }
         .fs-top-bar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 14px 16px;
+            gap: 8px;
+            padding: calc(10px + env(safe-area-inset-top)) 14px 16px;
             color: #fff;
-            background: linear-gradient(180deg, rgba(0,0,0,0.75), transparent);
+            background: linear-gradient(180deg, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.32) 70%, transparent 100%);
             z-index: 1005;
+            transition: opacity 0.2s ease, transform 0.2s ease;
         }
-        .fs-info { min-width: 0; }
-        .fs-counter { font-size: 12px; color: #adb5bd; font-weight: 700; }
+        .fs-top-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        .fs-info { min-width: 0; flex: 1; }
+        .fs-counter { font-size: 11.5px; color: #ced4da; font-weight: 700; }
         .fs-title {
-            font-size: 14px;
+            font-size: 13.5px;
             font-weight: 700;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            max-width: 72vw;
         }
         .fs-close-btn {
-            width: 38px;
-            height: 38px;
+            width: 36px;
+            height: 36px;
             border-radius: 999px;
             border: none;
-            background: rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.18);
             color: #fff;
-            font-size: 24px;
+            font-size: 22px;
             cursor: pointer;
             line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .fs-info-toggle-btn {
+            padding: 0 11px;
+            height: 36px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            background: rgba(255, 255, 255, 0.14);
+            color: #fff;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .fullscreen-overlay.fs-meta-open .fs-info-toggle-btn {
+            background: #4c6ef5;
+            border-color: #74c0fc;
         }
         .fs-stage {
-            position: relative;
-            flex: 1;
+            position: absolute;
+            inset: 0;
             display: flex;
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            padding: 6px 12px;
+            padding: 0;
         }
         .fs-stage img, .fs-stage video {
             max-width: 100%;
             max-height: 100%;
             object-fit: contain;
-            border-radius: 6px;
         }
         .fs-nav-arrow {
             position: absolute;
             top: 50%;
             transform: translateY(-50%);
-            width: 44px;
-            height: 56px;
+            width: 40px;
+            height: 52px;
             border: none;
             border-radius: 12px;
-            background: rgba(255, 255, 255, 0.14);
+            background: rgba(0, 0, 0, 0.38);
             color: #fff;
-            font-size: 28px;
+            font-size: 26px;
             cursor: pointer;
             z-index: 1004;
+            transition: opacity 0.2s ease;
         }
-        .fs-nav-prev { left: 10px; }
-        .fs-nav-next { right: 10px; }
+        .fs-nav-prev { left: 8px; }
+        .fs-nav-next { right: 8px; }
+        .fs-dock {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 1005;
+            padding-top: 18px;
+            padding-bottom: calc(10px + env(safe-area-inset-bottom));
+            background: linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.58) 72%, transparent 100%);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
         .fs-bottom-bar {
             display: flex;
             flex-wrap: wrap;
             justify-content: center;
-            gap: 8px;
-            padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
-            background: linear-gradient(0deg, rgba(0,0,0,0.82), transparent);
-            z-index: 1005;
+            gap: 7px;
+            padding: 2px 12px 2px;
         }
         .fs-act-btn {
-            padding: 10px 14px;
+            padding: 8px 13px;
             border: none;
             border-radius: 999px;
             font-weight: 700;
-            font-size: 13px;
+            font-size: 12.5px;
             cursor: pointer;
             text-decoration: none;
             color: #fff;
@@ -534,10 +577,28 @@
             display: inline-flex;
             align-items: center;
             gap: 4px;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .fs-act-btn.blue { background: #4c6ef5; }
         .fs-act-btn.gold { background: #f59f00; color: #111; }
         .fs-act-btn.green { background: #2b8a3e; }
+
+        /* Tap photo to hide all chrome for 100% pure viewing */
+        .fullscreen-overlay.fs-ui-hidden .fs-top-bar {
+            opacity: 0;
+            transform: translateY(-14px);
+            pointer-events: none;
+        }
+        .fullscreen-overlay.fs-ui-hidden .fs-dock {
+            opacity: 0;
+            transform: translateY(18px);
+            pointer-events: none;
+        }
+        .fullscreen-overlay.fs-ui-hidden .fs-nav-arrow {
+            opacity: 0;
+            pointer-events: none;
+        }
 
         /* Person Album Header Banner & Lightbox Face Chips */
         .person-banner {
@@ -609,7 +670,7 @@
             flex-wrap: wrap;
             justify-content: center;
             gap: 6px;
-            padding: 4px 12px 2px;
+            padding: 0 12px;
             z-index: 1005;
         }
         .fs-meta-bar {
@@ -617,10 +678,10 @@
             flex-wrap: wrap;
             justify-content: center;
             align-items: center;
-            gap: 6px 12px;
-            padding: 6px 14px 4px;
-            color: rgba(255, 255, 255, 0.88);
-            font-size: 12.5px;
+            gap: 5px 8px;
+            padding: 6px 12px 2px;
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 12px;
             font-weight: 600;
             text-align: center;
             z-index: 1005;
@@ -631,17 +692,75 @@
             gap: 4px;
             padding: 3px 9px;
             border-radius: 999px;
-            background: rgba(255, 255, 255, 0.11);
-            border: 1px solid rgba(255, 255, 255, 0.15);
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.18);
             white-space: nowrap;
         }
         .fs-audit-bar {
             display: none;
             flex-wrap: wrap;
             justify-content: center;
-            gap: 8px;
-            padding: 6px 12px 2px;
+            gap: 6px;
+            padding: 0 12px;
             z-index: 1005;
+        }
+        /* Mobile-first compact single-row dock: maximize photo space! */
+        @media (max-width: 640px) {
+            .fs-meta-bar {
+                display: none !important;
+                margin: 0 10px 2px;
+                padding: 9px 10px;
+                border-radius: 12px;
+                background: rgba(15, 23, 42, 0.88);
+                border: 1px solid rgba(255, 255, 255, 0.16);
+                justify-content: flex-start;
+                text-align: left;
+                font-size: 11.5px;
+            }
+            .fullscreen-overlay.fs-meta-open .fs-meta-bar.has-meta {
+                display: flex !important;
+            }
+            .fs-faces-bar,
+            .fs-audit-bar,
+            .fs-bottom-bar {
+                flex-wrap: nowrap;
+                justify-content: flex-start;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                padding: 0 10px;
+            }
+            .fs-faces-bar::-webkit-scrollbar,
+            .fs-audit-bar::-webkit-scrollbar,
+            .fs-bottom-bar::-webkit-scrollbar {
+                display: none;
+            }
+            .fs-face-chip {
+                padding: 3px 10px 3px 3px;
+                font-size: 12px;
+                flex-shrink: 0;
+            }
+            .fs-face-chip img {
+                width: 28px;
+                height: 28px;
+            }
+            .fs-act-btn {
+                padding: 7px 11px;
+                font-size: 12px;
+            }
+            .fs-nav-arrow {
+                width: 34px;
+                height: 44px;
+                font-size: 22px;
+            }
+        }
+        @media (min-width: 641px) {
+            .fullscreen-overlay:not(.fs-meta-open) .fs-meta-bar.has-meta {
+                display: flex;
+            }
+            .fullscreen-overlay.fs-meta-closed .fs-meta-bar {
+                display: none !important;
+            }
         }
         .fs-face-chip {
             display: inline-flex;
@@ -1083,28 +1202,33 @@
 
     <!-- Fullscreen Swipe Lightbox -->
     <div id="fullscreen-overlay" class="fullscreen-overlay">
-        <div class="fs-top-bar">
+        <div class="fs-stage" id="fs-stage" onclick="toggleFullscreenChrome()">
+            <button type="button" class="fs-nav-arrow fs-nav-prev" onclick="event.stopPropagation(); stepFullscreen(-1)">‹</button>
+            <div id="fullscreen-content" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"></div>
+            <div id="fs-face-box" class="fs-face-box"><span id="fs-face-box-label" class="fs-face-box-label"></span></div>
+            <button type="button" class="fs-nav-arrow fs-nav-next" onclick="event.stopPropagation(); stepFullscreen(1)">›</button>
+        </div>
+        <div class="fs-top-bar" onclick="event.stopPropagation()">
             <div class="fs-info">
                 <div class="fs-counter" id="fs-counter">- / -</div>
                 <div class="fs-title" id="fs-title"></div>
             </div>
-            <button type="button" class="fs-close-btn" onclick="closeFullscreen()">&times;</button>
+            <div class="fs-top-actions">
+                <button type="button" id="fs-info-toggle-btn" class="fs-info-toggle-btn" onclick="toggleFullscreenMeta()" title="사진 정보(EXIF·장소) 보기/숨기기">ℹ️ 정보</button>
+                <button type="button" class="fs-close-btn" onclick="closeFullscreen()">&times;</button>
+            </div>
         </div>
-        <div class="fs-stage" id="fs-stage" onclick="closeFullscreen()">
-            <button type="button" class="fs-nav-arrow fs-nav-prev" onclick="event.stopPropagation(); stepFullscreen(-1)">‹</button>
-            <div id="fullscreen-content" onclick="event.stopPropagation()" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"></div>
-            <div id="fs-face-box" class="fs-face-box"><span id="fs-face-box-label" class="fs-face-box-label"></span></div>
-            <button type="button" class="fs-nav-arrow fs-nav-next" onclick="event.stopPropagation(); stepFullscreen(1)">›</button>
-        </div>
-        <div class="fs-meta-bar" id="fs-meta-bar" onclick="event.stopPropagation()"></div>
-        <div class="fs-faces-bar" id="fs-faces-bar" onclick="event.stopPropagation()"></div>
-        <div class="fs-audit-bar" id="fs-audit-bar" onclick="event.stopPropagation()"></div>
-        <div class="fs-bottom-bar" onclick="event.stopPropagation()">
-            <button type="button" class="fs-act-btn blue" onclick="castCurrentFullscreen(false)">📺 액자에 띄우기</button>
-            <button type="button" class="fs-act-btn gold" onclick="castCurrentFullscreen(true)">📌 띄우고 고정</button>
-            <button type="button" id="fs-rotate-btn" class="fs-act-btn" onclick="rotateCurrentFullscreen()">🔄 90° 회전</button>
-            <a id="fs-download-link" class="fs-act-btn green" href="#" download>⬇️ 원본 저장</a>
-            <button type="button" id="fs-fav-btn" class="fs-act-btn" onclick="toggleFavCurrentFullscreen()">☆</button>
+        <div class="fs-dock" onclick="event.stopPropagation()">
+            <div class="fs-meta-bar" id="fs-meta-bar"></div>
+            <div class="fs-faces-bar" id="fs-faces-bar"></div>
+            <div class="fs-audit-bar" id="fs-audit-bar"></div>
+            <div class="fs-bottom-bar">
+                <button type="button" class="fs-act-btn blue" onclick="castCurrentFullscreen(false)">📺 액자</button>
+                <button type="button" class="fs-act-btn gold" onclick="castCurrentFullscreen(true)">📌 고정</button>
+                <button type="button" id="fs-rotate-btn" class="fs-act-btn" onclick="rotateCurrentFullscreen()">🔄 회전</button>
+                <a id="fs-download-link" class="fs-act-btn green" href="#" download>⬇️ 저장</a>
+                <button type="button" id="fs-fav-btn" class="fs-act-btn" onclick="toggleFavCurrentFullscreen()">☆</button>
+            </div>
         </div>
     </div>
 
@@ -1484,7 +1608,8 @@
             fsCurrentRelPath = s.relPath;
 
             const overlay = document.getElementById('fullscreen-overlay');
-            overlay.style.display = 'flex';
+            overlay.classList.remove('fs-ui-hidden');
+            overlay.style.display = 'block';
             document.body.style.overflow = 'hidden';
 
             const content = document.getElementById('fullscreen-content');
@@ -1550,6 +1675,7 @@
             const metaBar = document.getElementById('fs-meta-bar');
             if (!metaBar) return;
             metaBar.innerHTML = '';
+            metaBar.classList.remove('has-meta');
             metaBar.style.display = 'none';
             if (!relPath) return;
             try {
@@ -1568,9 +1694,28 @@
 
                 if (pills.length > 0) {
                     metaBar.innerHTML = pills.join('');
-                    metaBar.style.display = 'flex';
+                    metaBar.classList.add('has-meta');
+                    metaBar.style.display = '';
                 }
             } catch (_) {}
+        }
+
+        function toggleFullscreenChrome() {
+            const overlay = document.getElementById('fullscreen-overlay');
+            if (!overlay) return;
+            overlay.classList.toggle('fs-ui-hidden');
+        }
+
+        function toggleFullscreenMeta() {
+            const overlay = document.getElementById('fullscreen-overlay');
+            if (!overlay) return;
+            overlay.classList.remove('fs-ui-hidden');
+            if (window.innerWidth <= 640) {
+                overlay.classList.toggle('fs-meta-open');
+            } else {
+                const isClosed = overlay.classList.toggle('fs-meta-closed');
+                overlay.classList.toggle('fs-meta-open', !isClosed);
+            }
         }
 
         async function loadFullscreenFaceChips(relPath, autoHighlightFaceId) {
@@ -1854,7 +1999,8 @@
                         if (ac) ac.remove();
                         auditSuspectsList = auditSuspectsList.filter((item) => item.cardId !== ctx.auditCardId);
                         updateAuditRemainingCount();
-                        if (fsMode === 'audit' && document.getElementById('fullscreen-overlay').style.display === 'flex') {
+                        const ov = document.getElementById('fullscreen-overlay');
+                        if (fsMode === 'audit' && ov && ov.style.display && ov.style.display !== 'none') {
                             if (auditSuspectsList.length === 0) closeFullscreen();
                             else openAuditPhotoFullscreen(Math.min(fsAuditIndex, auditSuspectsList.length - 1));
                         }
@@ -2140,7 +2286,9 @@
             fsVisibleCards = getVisibleCards();
             const idx = fsVisibleCards.indexOf(card);
             if (idx === -1) return;
-            document.getElementById('fullscreen-overlay').style.display = 'flex';
+            const overlay = document.getElementById('fullscreen-overlay');
+            overlay.classList.remove('fs-ui-hidden', 'fs-meta-open', 'fs-meta-closed');
+            overlay.style.display = 'block';
             document.body.style.overflow = 'hidden';
             renderFullscreenAt(idx);
         }
@@ -2242,7 +2390,7 @@
                 return;
             }
             const overlay = document.getElementById('fullscreen-overlay');
-            if (overlay.style.display === 'flex') {
+            if (overlay.style.display && overlay.style.display !== 'none') {
                 if (e.key === 'Escape') closeFullscreen();
                 if (e.key === 'ArrowLeft') stepFullscreen(-1);
                 if (e.key === 'ArrowRight') stepFullscreen(1);
