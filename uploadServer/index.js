@@ -118,10 +118,19 @@ app.use((req, res, next) => {
 	const origSend = res.send.bind(res);
 	res.send = (body) => {
 		if (res.headersSent || res.getHeader("Content-Encoding")) return origSend(body);
-		const buf = typeof body === "string" ? Buffer.from(body) : (Buffer.isBuffer(body) ? body : null);
+		const isStr = typeof body === "string";
+		const buf = isStr ? Buffer.from(body) : (Buffer.isBuffer(body) ? body : null);
 		if (!buf || buf.length < 1024) return origSend(body);
-		const ct = String(res.getHeader("Content-Type") || "");
-		if (ct && !/^(text\/|application\/(json|javascript|manifest\+json)|image\/svg)/.test(ct)) {
+		let ct = String(res.getHeader("Content-Type") || "");
+		if (!ct) {
+			if (isStr) {
+				ct = "text/html; charset=utf-8";
+				res.setHeader("Content-Type", ct);
+			} else {
+				return origSend(body);
+			}
+		}
+		if (!/^(text\/|application\/(json|javascript|manifest\+json)|image\/svg)/.test(ct)) {
 			return origSend(body);
 		}
 		try {
